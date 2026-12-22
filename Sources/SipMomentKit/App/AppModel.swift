@@ -1,0 +1,506 @@
+import Foundation
+import Combine
+import AppKit
+
+// MARK: - 诊断快照
+
+struct QuietTraceRow: Equatable, Identifiable {
+    let id: String
+    let priority: Int
+    let verdict: String
+    let suppressed: Bool
+}
+
+struct DiagnosticsSnapshot: Equatable {
+    var nextCheckpointText: String = "—"
+    var notificationAuthorization: NotificationAuthorization = .notDetermined
+    var databaseSizeBytes: Int = 0
+    var walSizeBytes: Int = 0
+    var backupCount: Int = 0
+    var latestBackupDate: Date?
+    var recentEvents: [EventRecord] = []
+    var quietTrace: [QuietTraceRow] = []
+    var sleepState: String = "awake"
+    var idleSeconds: Double = 0
+    var frontmostBundleID: String?
+    var timeZoneIdentifier: String = ""
+    var localDate: String = ""
+    var elapsedActiveMinutes: Int = 0
+    var policyDecisionText: String = "—"
+    var launchAtLoginText: String = "—"
+    var databasePath: String = ""
+    var checkpointsToday: Int = 0
+
+    static let empty = DiagnosticsSnapshot()
+}
+
+// MARK: - AppModel
+
+/// 界面与服务的唯一门面：View 只读这里的 `@Published`，只调这里的方法。
+/// 注意：由于 @Published 宏在 Command Line Tools 中不可用，改用手动 Combine 发布。
+@MainActor
+final class AppModel: ObservableObject {
+
+    // MARK: - 手动 @Published 替代（使用 Combine PassthroughSubject）
+
+    private let _progressSubject = PassthroughSubject<ProgressSnapshot, Never>()
+    var progress: ProgressSnapshot {
+        didSet { _progressSubject.send(progress) }
+    }
+
+    private let _settingsSubject = PassthroughSubject<AppSettings, Never>()
+    var settings: AppSettings {
+        didSet { _settingsSubject.send(settings) }
+    }
+
+    private let _historySubject = PassthroughSubject<[DaySummary], Never>()
+    var history: [DaySummary] = [] {
+        didSet { _historySubject.send(history) }
+    }
+
+    private let _historyRangeSubject = PassthroughSubject<Int, Never>()
+    var historyRange: Int = 7 {
+        didSet { _historyRangeSubject.send(historyRange) }
+    }
+
+    private let _diagnosticsSubject = PassthroughSubject<DiagnosticsSnapshot, Never>()
+    var diagnostics: DiagnosticsSnapshot = .empty {
+        didSet { _diagnosticsSubject.send(diagnostics) }
+    }
+
+    private let _validationErrorsSubject = PassthroughSubject<[SettingsField: String], Never>()
+    var validationErrors: [SettingsField: String] = [:] {
+        didSet { _validationErrorsSubject.send(validationErrors) }
+    }
+
+    private let _launchAtLoginStatusSubject = PassthroughSubject<LaunchAtLoginService.Status, Never>()
+    var launchAtLoginStatus: LaunchAtLoginService.Status = .notRegistered {
+        didSet { _launchAtLoginStatusSubject.send(launchAtLoginStatus) }
+    }
+
+    private let _notificationAuthorizationSubject = PassthroughSubject<NotificationAuthorization, Never>()
+    var notificationAuthorization: NotificationAuthorization = .notDetermined {
+        didSet { _notificationAuthorizationSubject.send(notificationAuthorization) }
+    }
+
+    private let _toastSubject = PassthroughSubject<String?, Never>()
+    var toast: String? {
+        didSet { _toastSubject.send(toast) }
+    }
+
+    private let _onboardingPresentedSubject = PassthroughSubject<Bool, Never>()
+    var onboardingPresented: Bool = false {
+        didSet { _onboardingPresentedSubject.send(onboardingPresented) }
+    }
+
+    /// 由 AppContainer 接线
+    var onRefreshMenuBar: (() -> Void)?
+    var onShowSettings: (() -> Void)?
+    var onShowOnboarding: (() -> Void)?
+    var onShowHistory: (() -> Void)?
+
+    private weak var container: AppContainer?
+
+    init(container: AppContainer) {
+        self.container = container
+        self.progress = container.progressService.snapshot
+        self.settings = container.settingsStore.settings
+        self.notificationAuthorization = container.notificationService.authorization
+        self.launchAtLoginStatus = container.launchAtLoginService.status
+    }
+
+    // MARK: - 刷新
+
+    func refreshAll() {
+        guard let container = container else { return }
+        container.progressService.refresh()
+        progress = container.progressService.snapshot
+        settings = container.settingsStore.settings
+        notificationAuthorization = container.notificationService.authorization
+        launchAtLoginStatus = container.launchAtLoginService.status
+        refreshHistory()
+        refreshDiagnostics()
+        onRefreshMenuBar?()
+    }
+
+    func refreshHistory() {
+        guard let container = container else { return }
+        history = container.progressService.summaries(lastDays: historyRange)
+    }
+
+    func setHistoryRange(_ days: Int) {
+        historyRange = days
+        refreshHistory()
+    }
+
+    func refreshDiagnostics() {
+        guard let container = container else { return }
+        let now = container.clock.now
+        let today = LocalDate(date: now, calendar: container.calendar)
+        let settingsNow = container.settingsStore.settings
+
+        var snapshot = DiagnosticsSnapshot()
+        if let next = container.stateStore.nextCheckpoint(after: now) {
+            let minutes = max(0, Int(next.at.timeIntervalSince(now) / 60))
+            snapshot.nextCheckpointText = "\(MinuteOfDay(clamping: container.calendar.minuteOfDay(of: next.at)).hhmm) · \(next.kind.displayName) · 还有 \(minutes) 分钟"
+        } else {
+            snapshot.nextCheckpointText = "今日没有更多检查点"
+        }
+        snapshot.notificationAuthorization = container.notificationService.authorization
+        snapshot.databaseSizeBytes = container.database.sizeInBytes()
+        snapshot.walSizeBytes = container.walFileSize()
+        let backups = container.backupService.listBackups()
+        snapshot.backupCount = backups.count
+        snapshot.latestBackupDate = container.backupService.latestBackupDate
+        snapshot.recentEvents = (try? container.eventRepo.recent(limit: 20)) ?? []
+        snapshot.quietTrace = container.coordinator.quietTrace().map { row in
+            QuietTraceRow(
+                id: row.id,
+                priority: row.priority,
+                verdict: {
+                    switch row.verdict {
+                    case .allow: return "通过"
+                    case .suppress(let reason): return "静默（\(reason.displayName)）"
+                    }
+                }(),
+                suppressed: !row.verdict.isAllowed
+            )
+        }
+        snapshot.sleepState = container.sleepMonitor.sleepState.rawValue
+        snapshot.idleSeconds = container.sleepMonitor.idleSeconds
+        snapshot.frontmostBundleID = container.frontmostMonitor.frontmostBundleID
+        snapshot.timeZoneIdentifier = TimeZone.current.identifier
+        snapshot.localDate = today.iso
+        snapshot.elapsedActiveMinutes = ExpectedIntakeCalculator.elapsedActiveMinutes(
+            at: now, schedule: settingsNow.schedule, calendar: container.calendar
+        )
+        switch container.coordinator.currentPolicyDecision() {
+        case .proceed: snapshot.policyDecisionText = "会提醒（若门控与静默链都通过）"
+        case .suppress(let reason): snapshot.policyDecisionText = "不提醒：\(reason.displayName)"
+        }
+        snapshot.launchAtLoginText = container.launchAtLoginService.status.displayName
+        snapshot.databasePath = container.paths.databaseURL.path
+        snapshot.checkpointsToday = container.stateStore.checkpoints.filter { $0.taskID == TaskIDs.water }.count
+        diagnostics = snapshot
+    }
+
+    // MARK: - 记录 / 撤销
+
+    func log(amountMl: Int, source: EntrySource = .quickAdd) {
+        guard let container = container else { return }
+        guard IntakeEntry.isValidAmount(amountMl) else {
+            showToast("请输入 1–2000 ml 的整数")
+            return
+        }
+        let now = container.clock.now
+        let entry = IntakeEntry.make(amountMl: amountMl, at: now, calendar: container.calendar, source: source)
+        do {
+            try container.intakeRepo.append(entry)
+            container.progressService.recomputeSummary(for: entry.localDate)
+            container.progressService.refresh()
+            progress = container.progressService.snapshot
+            onRefreshMenuBar?()
+
+            let activeID = container.stateStore.activeCheckpoint()?.id
+            Task { [engine = container.engine] in
+                await engine.handle(.userLogged(entryID: entry.id, amountMl: amountMl, checkpointID: activeID))
+            }
+            refreshAll()
+        } catch {
+            showToast("记录失败：\(error.localizedDescription)")
+        }
+    }
+
+    func undoLast() {
+        guard let container = container else { return }
+        let now = container.clock.now
+        let today = LocalDate(date: now, calendar: container.calendar)
+        guard let last = try? container.intakeRepo.lastEntry(on: today) else {
+            showToast("今日没有可撤销的记录")
+            return
+        }
+        do {
+            try container.intakeRepo.softDelete(id: last.id, at: now)
+            container.progressService.recomputeSummary(for: today)
+            refreshAll()
+        } catch {
+            showToast("撤销失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 提醒动作
+
+    func snoozeActive(minutes: Int? = nil) {
+        guard let container = container else { return }
+        guard let checkpoint = container.stateStore.activeCheckpoint() else {
+            showToast("当前没有待处理的提醒")
+            return
+        }
+        let value = minutes ?? settings.reminder.snoozeMinutes
+        Task { [engine = container.engine] in
+            await engine.handle(.snooze(checkpointID: checkpoint.id, minutes: value))
+        }
+    }
+
+    func skipActive() {
+        guard let container = container else { return }
+        guard let checkpoint = container.stateStore.activeCheckpoint() else {
+            showToast("当前没有待处理的提醒")
+            return
+        }
+        Task { [engine = container.engine] in
+            await engine.handle(.skip(checkpointID: checkpoint.id))
+        }
+    }
+
+    /// 全屏 / 悬浮卡上「我喝了 250 ml」
+    func confirmFromOverlay(amountMl: Int) {
+        log(amountMl: amountMl, source: .overlay)
+    }
+
+    // MARK: - 暂停
+
+    func pause(_ scope: PauseScope) {
+        guard let container = container else { return }
+        let until = scope.pauseUntil(now: container.clock.now,
+                                     schedule: settings.schedule,
+                                     calendar: container.calendar)
+        do {
+            try container.settingsStore.updateUnvalidated { settings in
+                settings.pause.pauseUntil = until
+                settings.pause.lastScope = scope
+            }
+            settings = container.settingsStore.settings
+            Task { [engine = container.engine] in
+                await engine.handle(.pauseBegan(scope))
+            }
+            refreshAll()
+            showToast("已\(scope.displayName)，到 \(Self.timeText(until, calendar: container.calendar)) 恢复")
+        } catch {
+            showToast("暂停失败：\(error.localizedDescription)")
+        }
+    }
+
+    func resume() {
+        guard let container = container else { return }
+        do {
+            try container.settingsStore.updateUnvalidated { settings in
+                settings.pause.pauseUntil = nil
+                settings.pause.lastScope = nil
+            }
+            settings = container.settingsStore.settings
+            Task { [engine = container.engine] in
+                await engine.handle(.pauseEnded)
+            }
+            refreshAll()
+            showToast("已恢复提醒")
+        } catch {
+            showToast("恢复失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 设置
+
+    /// 校验 → 持久化 → 生效。返回是否保存成功。
+    @discardableResult
+    func saveSettings(_ candidate: AppSettings) -> Bool {
+        guard let container = container else { return false }
+        let errors = SettingsValidator.validate(candidate)
+        validationErrors = errors
+        guard errors.isEmpty else {
+            let first = errors.sorted { $0.key.rawValue < $1.key.rawValue }.first
+            showToast("未保存：\(first?.key.displayName ?? "")\(first?.value ?? "")")
+            return false
+        }
+        do {
+            let saved = try container.settingsStore.update(candidate)
+            settings = saved
+            container.applySettingsSideEffects(previous: container.settingsStore.settings, new: saved)
+            refreshAll()
+            return true
+        } catch {
+            showToast("保存失败：\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// 严格模式开关（需二次确认由 UI 负责）。
+    func setStrictMode(_ enabled: Bool) {
+        guard let container = container else { return }
+        var candidate = settings
+        candidate.reminder.style = enabled ? .strict : .gentle
+        if enabled { candidate.reminder.strictModeDegradedUntil = nil }
+        guard saveSettings(candidate) else { return }
+        Task { [engine = container.engine] in
+            await engine.handle(.strictModeChanged(enabled))
+        }
+        showToast(enabled ? "严格模式已开启：到点会遮挡全屏 10 秒" : "已切回温和模式")
+    }
+
+    func resetValidationErrors() {
+        validationErrors = [:]
+    }
+
+    // MARK: - 通知权限
+
+    func requestNotificationAuthorization() {
+        guard let container = container else { return }
+        Task { [weak self] in
+            let granted = await container.notificationService.requestAuthorizationIfNeeded()
+            await container.engine.handle(.notificationAuthorizationChanged(container.notificationService.authorization))
+            guard let self = self else { return }
+            self.notificationAuthorization = container.notificationService.authorization
+            self.refreshAll()
+            if !granted {
+                self.showToast("未获得通知权限：已降级为菜单栏角标提醒，可在系统设置中开启")
+            }
+        }
+    }
+
+    func openNotificationSettings() {
+        container?.notificationService.openSystemSettingsNotifications()
+    }
+
+    // MARK: - 登录启动
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        guard let container = container else { return }
+        if let error = container.launchAtLoginService.setEnabled(enabled) {
+            showToast(error)
+        }
+        launchAtLoginStatus = container.launchAtLoginService.status
+        try? container.settingsStore.updateUnvalidated { settings in
+            settings.general.launchAtLogin = container.launchAtLoginService.isEnabled
+        }
+        self.settings = container.settingsStore.settings
+    }
+
+    // MARK: - 数据
+
+    func exportJSON(to url: URL, includeEvents: Bool) {
+        guard let container = container else { return }
+        let now = container.clock.now
+        let today = LocalDate(date: now, calendar: container.calendar)
+        let from = LocalDate(year: 2000, month: 1, day: 1)
+        do {
+            let bytes = try container.exportService.writeJSON(from: from, to: today,
+                                                              includeEvents: includeEvents, to: url)
+            showToast("已导出 JSON（\(bytes) 字节）到 \(url.lastPathComponent)")
+        } catch {
+            showToast("导出失败：\(error.localizedDescription)")
+        }
+    }
+
+    func exportCSV(to url: URL) {
+        guard let container = container else { return }
+        let now = container.clock.now
+        let today = LocalDate(date: now, calendar: container.calendar)
+        let from = today.adding(days: -365, in: container.calendar)
+        do {
+            try container.exportService.writeCSV(from: from, to: today, to: url)
+            showToast("已导出 CSV 到 \(url.lastPathComponent)")
+        } catch {
+            showToast("导出失败：\(error.localizedDescription)")
+        }
+    }
+
+    func importJSON(from url: URL) {
+        guard let container = container else { return }
+        do {
+            let report = try container.importService.importFile(at: url)
+            refreshAll()
+            showToast("导入完成：\(report.summaryText)")
+        } catch {
+            showToast("导入失败：\(error.localizedDescription)")
+        }
+    }
+
+    func clearAllData() {
+        guard let container = container else { return }
+        do {
+            try container.intakeRepo.deleteAll()
+            try container.summaryRepo.deleteAll()
+            try container.eventRepo.deleteAll()
+            container.engine.cancelAllWakeups()
+            container.coordinator.rebuildDay(LocalDate(date: container.clock.now, calendar: container.calendar))
+            refreshAll()
+            showToast("已清空全部本地数据")
+        } catch {
+            showToast("清空失败：\(error.localizedDescription)")
+        }
+    }
+
+    func revealDatabaseInFinder() {
+        guard let container = container else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([container.paths.baseDirectory])
+    }
+
+    // MARK: - 其他
+
+    func openSettings() {
+        onShowSettings?()
+    }
+
+    func openOnboarding() {
+        onShowOnboarding?()
+    }
+
+    func openPrivacy() {
+        if let url = Bundle.main.url(forResource: "privacy", withExtension: "html") {
+            NSWorkspace.shared.open(url)
+        } else if let container = container {
+            showToast("隐私说明：数据只在本机 \(container.paths.baseDirectory.path)，零网络、零账号、零遥测")
+        }
+    }
+
+    /// 「检查更新」只打开默认浏览器，**应用自身不发任何网络请求**（架构决策 D1）。
+    func openReleasePage() {
+        guard let url = URL(string: "https://github.com/sipmoment/sipmoment/releases/latest") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    func copyDiagnostics() {
+        let d = diagnostics
+        var lines: [String] = []
+        lines.append("SipMoment 诊断信息（已脱敏，不含任何 ml 数字）")
+        lines.append("version=1.0.0(1)")
+        lines.append("localDate=\(d.localDate)")
+        lines.append("timeZone=\(d.timeZoneIdentifier)")
+        lines.append("elapsedActiveMinutes=\(d.elapsedActiveMinutes)")
+        lines.append("checkpointsToday=\(d.checkpointsToday)")
+        lines.append("nextCheckpoint=\(d.nextCheckpointText)")
+        lines.append("policyDecision=\(d.policyDecisionText)")
+        lines.append("notificationAuthorization=\(d.notificationAuthorization.rawValue)")
+        lines.append("launchAtLogin=\(d.launchAtLoginText)")
+        lines.append("sleepState=\(d.sleepState)")
+        lines.append("idleSeconds=\(Int(d.idleSeconds))")
+        lines.append("frontmost=\(d.frontmostBundleID ?? "-")")
+        lines.append("databaseBytes=\(d.databaseSizeBytes)")
+        lines.append("walBytes=\(d.walSizeBytes)")
+        lines.append("backups=\(d.backupCount)")
+        lines.append("quietTrace=" + d.quietTrace.map { "\($0.priority).\($0.id):\($0.suppressed ? "suppress" : "allow")" }.joined(separator: ","))
+        lines.append("recentEvents:")
+        for event in d.recentEvents {
+            lines.append("  \(ISODate.string(from: event.occurredAtUTC)) task=\(event.taskID) kind=\(event.kind) reason=\(event.reason ?? "-") cp=\(event.checkpointID ?? "-")")
+        }
+        let text = lines.joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        showToast("诊断信息已复制到剪贴板")
+    }
+
+    // MARK: - Toast
+
+    func showToast(_ message: String) {
+        toast = message
+        Task { [weak self] in
+            try? await ContinuousClock().sleep(for: .seconds(4))
+            if self?.toast == message { self?.toast = nil }
+        }
+    }
+
+    private static func timeText(_ date: Date, calendar: Calendar) -> String {
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
+    }
+}

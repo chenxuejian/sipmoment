@@ -1,0 +1,20 @@
+# SwiftPM 构建产物
+.build/
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+.swiftpm/
+Package.resolved
+
+# 构建输出（应用包）
+dist/
+
+# 系统文件
+.DS_Store
+*.swp
+*~
+
+# 临时文件
+*.tmp
+*.log

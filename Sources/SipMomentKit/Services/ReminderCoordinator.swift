@@ -1,0 +1,268 @@
+import Foundation
+
+/// 编排：`[WellnessTask] → [Checkpoint] → 静默 / 门控 / 策略 → Effect → Channel`。
+///
+/// **新增任务 / 通道 / 静默规则不需要修改此类**（依赖只有 4 个协议 + engine）。
+@MainActor
+final class ReminderCoordinator {
+
+    // MARK: 注入的协议集合
+
+    private let tasks: [any WellnessTask]
+    private let channels: [any ReminderChannel]
+    let quietRules: [any QuietRule]
+    private let engine: ReminderEngine
+    private let intake: IntakeRepository
+    private let eventRepo: ReminderEventRepository
+    private let settingsStore: SettingsStore
+    private let stateStore: ReminderStateStore
+    private let clock: Clock
+    private let calendar: Calendar
+
+    // MARK: 系统状态快照（由 AppContainer 注入）
+
+    /// (sleepState, frontmostBundleID, idleSeconds)
+    var systemSnapshot: (() -> (SleepState, String?, Double))?
+
+    // MARK: 当日计数器
+
+    private(set) var strictEscalationsToday: Int = 0
+    private(set) var consecutiveLongPressSkips: Int = 0
+    private(set) var interruptionReason: MissReason?
+
+    private let log = AppLog(category: "coordinator")
+
+    init(tasks: [any WellnessTask],
+         channels: [any ReminderChannel],
+         quietRules: [any QuietRule],
+         engine: ReminderEngine,
+         intake: IntakeRepository,
+         eventRepo: ReminderEventRepository,
+         settingsStore: SettingsStore,
+         stateStore: ReminderStateStore,
+         clock: Clock,
+         calendar: Calendar) {
+        self.tasks = tasks
+        self.channels = channels
+        self.quietRules = quietRules
+        self.engine = engine
+        self.intake = intake
+        self.eventRepo = eventRepo
+        self.settingsStore = settingsStore
+        self.stateStore = stateStore
+        self.clock = clock
+        self.calendar = calendar
+    }
+
+    // MARK: 检查点
+
+    func buildCheckpoints(day: LocalDate) -> [Checkpoint] {
+        let settings = settingsStore.settings
+        let list = tasks.flatMap { task in
+            task.checkpoints(for: day, schedule: settings.schedule, settings: settings, calendar: calendar)
+        }
+        return list.sorted { $0.at < $1.at }
+    }
+
+    /// 重建某日检查点并装载进引擎。
+    func rebuildDay(_ day: LocalDate) {
+        let checkpoints = buildCheckpoints(day: day)
+        engine.load(checkpoints: checkpoints, day: day)
+    }
+
+    // MARK: Reducer 上下文
+
+    func makeContext() -> ReduceContext {
+        let settings = settingsStore.settings
+        let now = clock.now
+        let today = LocalDate(date: now, calendar: calendar)
+        let drank = (try? intake.todayTotal(on: today)) ?? 0
+        let snapshot = systemSnapshot?() ?? (.awake, nil, 0)
+        let checkpoints = buildCheckpoints(day: today)
+
+        var quiet = QuietContext()
+        quiet.now = now
+        quiet.schedule = settings.schedule
+        quiet.settings = settings
+        quiet.calendar = calendar
+        quiet.drankMl = drank
+        quiet.pauseUntil = settings.pause.pauseUntil
+        quiet.sleepState = snapshot.0
+        quiet.frontmostBundleID = snapshot.1
+        quiet.idleSeconds = snapshot.2
+
+        let baseContext = TaskContext(
+            now: now,
+            schedule: settings.schedule,
+            settings: settings,
+            calendar: calendar,
+            drankMl: drank,
+            expectedMl: 0,
+            shortfallMl: 0,
+            isSnoozeResume: false
+        )
+
+        var policies: [TaskID: CheckpointPolicy] = [:]
+        for cp in checkpoints where policies[cp.taskID] == nil {
+            let task = task(for: cp.taskID)
+            policies[cp.taskID] = task.policy(for: cp, context: baseContext)
+        }
+
+        let copyProvider: (Checkpoint, TaskContext) -> NotificationCopy = { [weak self] cp, context in
+            guard let self = self else {
+                return WaterCopy.make(kind: cp.kind,
+                                      expectedMl: context.expectedMl,
+                                      drankMl: context.drankMl,
+                                      shortfallMl: context.shortfallMl,
+                                      goalMl: context.settings.goal.dailyGoalMl,
+                                      isSnoozeResume: context.isSnoozeResume)
+            }
+            return self.task(for: cp.taskID).copy(for: cp, context: context)
+        }
+
+        return ReduceContext(
+            now: now,
+            schedule: settings.schedule,
+            settings: settings,
+            calendar: calendar,
+            drankMl: drank,
+            quietContext: quiet,
+            quietRules: quietRules,
+            checkpoints: checkpoints,
+            policies: policies,
+            strictEscalationsToday: strictEscalationsToday,
+            consecutiveLongPressSkips: consecutiveLongPressSkips,
+            interruptionReason: interruptionReason,
+            copyProvider: copyProvider
+        )
+    }
+
+    private func task(for taskID: TaskID) -> any WellnessTask {
+        if let found = tasks.first(where: { $0.id == taskID }) { return found }
+        if let water = tasks.first(where: { $0.id == TaskIDs.water }) { return water }
+        return tasks.first ?? WaterTask()
+    }
+
+    // MARK: 通道投递（降级链）
+
+    func deliver(_ delivery: Delivery) async {
+        var usedChannel: ChannelID?
+
+        for channel in primaryChannels(for: delivery) {
+            let availability = await channel.availability()
+            guard availability.isAvailable else { continue }
+            let outcome = await channel.present(delivery)
+            if case .presented = outcome {
+                usedChannel = channel.id
+                break
+            }
+        }
+
+        // 降级链末端：菜单栏角标（保证「不得静默失败」）
+        if usedChannel == nil,
+           let badge = channels.first(where: { $0.id == ChannelIDs.menuBarBadge }) {
+            _ = await badge.present(delivery)
+            usedChannel = badge.id
+            log.event("deliveryDegraded", checkpointID: delivery.checkpointID)
+        }
+
+        // 附加：悬浮卡（开关开启时作为视觉补充，不替代系统通知）
+        if delivery.kind == .systemNotification,
+           usedChannel != ChannelIDs.floatingCard,
+           let floating = channels.first(where: { $0.id == ChannelIDs.floatingCard }) {
+            if await floating.availability().isAvailable {
+                _ = await floating.present(delivery)
+            }
+        }
+    }
+
+    private func primaryChannels(for delivery: Delivery) -> [any ReminderChannel] {
+        switch delivery.kind {
+        case .fullScreen:
+            return channels.filter { $0.id == ChannelIDs.fullScreen }
+        case .floatingCard:
+            return channels.filter { $0.id == ChannelIDs.floatingCard }
+        case .badge:
+            return channels.filter { $0.id == ChannelIDs.menuBarBadge }
+        case .systemNotification:
+            let preferred = channels.filter { $0.id == ChannelIDs.systemNotification }
+            let floating = channels.filter { $0.id == ChannelIDs.floatingCard }
+            return preferred + floating
+        }
+    }
+
+    func dismiss(deliveryID: DeliveryID) async {
+        for channel in channels {
+            await channel.dismiss(deliveryID)
+        }
+    }
+
+    func presentFullScreen(_ request: FullScreenRequest) async {
+        if let channel = channels.compactMap({ $0 as? FullScreenBreakChannel }).first {
+            channel.presentFullScreen(request)
+        }
+    }
+
+    func dismissFullScreen(windowID: WindowID) async {
+        if let channel = channels.compactMap({ $0 as? FullScreenBreakChannel }).first {
+            channel.dismissFullScreen(windowID: windowID)
+        }
+    }
+
+    // MARK: 当日计数器（从事件表恢复，重启后不丢）
+
+    func refreshCounters(for day: LocalDate) {
+        strictEscalationsToday = (try? eventRepo.strictEscalationCount(on: day)) ?? 0
+        consecutiveLongPressSkips = (try? eventRepo.consecutiveLongPressSkips(on: day)) ?? 0
+    }
+
+    func noteStrictEscalation() {
+        strictEscalationsToday += 1
+    }
+
+    func noteLongPressSkip() {
+        consecutiveLongPressSkips += 1
+    }
+
+    func noteInterruption(_ reason: MissReason?) {
+        interruptionReason = reason
+    }
+
+    func resetDayCounters() {
+        strictEscalationsToday = 0
+        consecutiveLongPressSkips = 0
+        interruptionReason = nil
+    }
+
+    // MARK: 诊断
+
+    /// 「现在会不会提醒」——诊断页用（与 reducer 走同一份纯函数）。
+    func currentPolicyDecision() -> PolicyDecision {
+        let ctx = makeContext()
+        let pipeline = PolicyPipeline(stages: [
+            QuietStage(rules: quietRules),
+            GateStage()
+        ])
+        let reminderContext = ReminderContext(
+            now: ctx.now,
+            schedule: ctx.schedule,
+            settings: ctx.settings,
+            calendar: ctx.calendar,
+            drankMl: ctx.drankMl,
+            quietContext: ctx.quietContext,
+            strictEscalationsToday: ctx.strictEscalationsToday,
+            isSnoozeResume: false
+        )
+        let next = stateStore.nextCheckpoint(after: ctx.now) ?? ctx.checkpoints.last
+        guard let checkpoint = next else { return .proceed }
+        return pipeline.evaluate(checkpoint, context: reminderContext)
+    }
+
+    /// 静默链逐条追踪（诊断页用）。
+    func quietTrace() -> [(id: String, priority: Int, verdict: QuietVerdict)] {
+        let ctx = makeContext()
+        return QuietPolicy(rules: quietRules).trace(ctx.quietContext)
+    }
+
+    var taskList: [any WellnessTask] { tasks }
+}

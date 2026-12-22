@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "note": "默认会议白名单。Bundle ID 需在目标机器上用 osascript -e 'id of app \"...\"' 核实（当前标记 verified=false）。浏览器内的会议（Google Meet 等）没有独立 Bundle ID，无法自动识别，请使用「暂停 1 小时」。",
+  "entries": [
+    { "bundleID": "us.zoom.xos", "name": "Zoom", "verified": false },
+    { "bundleID": "com.microsoft.teams2", "name": "Microsoft Teams", "verified": false },
+    { "bundleID": "com.microsoft.teams", "name": "Microsoft Teams (classic)", "verified": false },
+    { "bundleID": "com.tencent.tencentmeeting", "name": "腾讯会议", "verified": false },
+    { "bundleID": "com.bytedance.lark", "name": "飞书", "verified": false }
+  ]
+}

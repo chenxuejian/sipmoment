@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>饮刻 SipMoment 隐私说明</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", sans-serif; line-height: 1.7; margin: 32px; color: #1c1c1e; }
+  h1 { font-size: 20px; }
+  h2 { font-size: 15px; margin-top: 24px; }
+  code { background: #f2f2f7; padding: 1px 4px; border-radius: 4px; }
+  ul { padding-left: 20px; }
+</style>
+</head>
+<body>
+<h1>饮刻 SipMoment 隐私说明</h1>
+<p>饮刻是一个完全本地运行的应用。它不联网、不注册账号、不上报任何数据。</p>
+
+<h2>数据存在哪里</h2>
+<p>所有数据保存在本机：</p>
+<ul>
+  <li><code>~/Library/Application Support/SipMoment/sipmoment.sqlite</code>（文件权限 0600，目录 0700）</li>
+  <li><code>~/Library/Application Support/SipMoment/Backups/</code>（每日本地快照，保留最近 3 份）</li>
+</ul>
+
+<h2>不做什么</h2>
+<ul>
+  <li>不发任何网络请求（程序二进制不链接网络框架，没有 <code>URLSession</code>）。</li>
+  <li>不做遥测、不做崩溃上报、不接入任何第三方分析 SDK。</li>
+  <li>不申请辅助功能、麦克风、摄像头、完全磁盘访问权限。</li>
+  <li>不读取窗口标题、不读取屏幕内容、不检测音频。</li>
+</ul>
+
+<h2>用到的系统能力</h2>
+<ul>
+  <li>系统通知：到点提醒。</li>
+  <li>前台应用 Bundle ID：仅用于会议白名单静默匹配。</li>
+  <li>系统空闲时间：仅用于「连续无输入视为离开」的静默判断。</li>
+  <li>睡眠 / 锁屏通知：用于「不补发」的静默判断。</li>
+</ul>
+
+<h2>数据出口只有两个</h2>
+<ul>
+  <li>你在设置页主动触发的「导出 JSON / CSV」。</li>
+  <li>「检查更新」会用默认浏览器打开项目发布页——网络请求由浏览器发起，不是本应用。</li>
+</ul>
+
+<h2>日志</h2>
+<p>系统日志（OSLog，subsystem <code>com.sipmoment.app</code>）只记录检查点 ID、状态名、原因枚举与耗时，不记录任何饮水量数字与记录明细。</p>
+</body>
+</html>

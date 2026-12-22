@@ -1,0 +1,562 @@
+import Foundation
+import AppKit
+
+/// 手工 DI 容器：**唯一的注册表**。新增任务 / 通道 / 静默规则 = 加一行注册。
+@MainActor
+final class AppContainer {
+
+    // MARK: 基础设施
+
+    let paths: AppPaths
+    let database: Database
+    let intakeRepo: IntakeRepository
+    let summaryRepo: DaySummaryRepository
+    let eventRepo: ReminderEventRepository
+    let settingsStore: SettingsStore
+    let clock: Clock
+    let calendar: Calendar
+    let exportService: ExportService
+    let importService: ImportService
+    let backupService: BackupService
+
+    // MARK: 应用层
+
+    let bus: EventBus
+    let stateStore: ReminderStateStore
+    let progressService: ProgressService
+    let engine: ReminderEngine
+    let coordinator: ReminderCoordinator
+
+    // MARK: 系统与通道
+
+    let notificationService: NotificationService
+    let sleepMonitor: SleepIdleMonitor
+    let frontmostMonitor: FrontmostAppMonitor
+    let launchAtLoginService: LaunchAtLoginService
+    let soundPlayer: SoundPlayer
+    let overlayController: OverlayWindowController
+    let menuBarController: MenuBarController
+
+    // MARK: 注册表
+
+    let tasks: [any WellnessTask]
+    let channels: [any ReminderChannel]
+    let quietRules: [any QuietRule]
+
+    // MARK: 界面
+
+    var model: AppModel!
+    private(set) var settingsWindowController: SettingsWindowController?
+    private(set) var onboardingController: OnboardingWindowController?
+
+    private var badgeCount = 0
+    private var busTask: Task<Void, Never>?
+    private var didBootstrap = false
+
+    private let log = AppLog(category: "container")
+
+    // MARK: - 装配
+
+    init() throws {
+        // 1) 路径与数据库（含损坏恢复）
+        let paths = AppPaths.standard()
+        try paths.prepare()
+        let database = try AppContainer.openDatabase(paths: paths)
+        try Migrations.migrate(database)
+
+        let intake = SQLiteIntakeRepository(database: database)
+        let summaryRepo = SQLiteDaySummaryRepository(database: database)
+        let eventRepo = SQLiteReminderEventRepository(database: database)
+        let settingsStore = SettingsStore(database: database)
+
+        let clock = SystemClock()
+        let calendar = Calendar.sipMoment
+
+        // 2) 事件总线与状态
+        let bus = EventBus()
+        let stateStore = ReminderStateStore(day: LocalDate(date: clock.now, calendar: calendar))
+
+        // 3) 注册任务（新增护眼 / 起身 / 自定义任务只改这里）
+        let tasks: [any WellnessTask] = [
+            WaterTask(),
+            EyeRestTask(),
+            StandUpTask()
+        ]
+
+        // 4) 系统能力
+        let notificationService = NotificationService()
+        let sleepMonitor = SleepIdleMonitor()
+        let frontmostMonitor = FrontmostAppMonitor()
+        let launchAtLoginService = LaunchAtLoginService()
+        let soundPlayer = SoundPlayer()
+        let overlayController = OverlayWindowController()
+        let menuBarController = MenuBarController()
+
+        // 5) 注册静默规则（按 priority 排序，对齐 PRD 7.4(7)）
+        let quietRules: [any QuietRule] = [
+            ManualPauseRule(),
+            SleepLockRule(),
+            MeetingWhitelistRule(),
+            IdleRule(),
+            LunchRule(),
+            GoalReachedRule()
+        ]
+
+        // 6) 注册通道
+        let settingsProvider: () -> AppSettings = { settingsStore.settings }
+        let channels: [any ReminderChannel] = [
+            SystemNotificationChannel(service: notificationService),
+            FloatingCardChannel(overlay: overlayController, settingsProvider: settingsProvider, soundPlayer: soundPlayer),
+            FullScreenBreakChannel(overlay: overlayController, settingsProvider: settingsProvider, soundPlayer: soundPlayer),
+            MenuBarBadgeChannel(settingsProvider: settingsProvider, soundPlayer: soundPlayer)
+        ]
+
+        // 7) 进度与导出
+        let progressService = ProgressService(
+            intake: intake,
+            summaries: summaryRepo,
+            events: eventRepo,
+            settingsStore: settingsStore,
+            stateStore: stateStore,
+            clock: clock,
+            calendar: calendar,
+            tasks: tasks
+        )
+        let exportService = ExportService(
+            intake: intake,
+            summaries: summaryRepo,
+            events: eventRepo,
+            settingsStore: settingsStore,
+            calendar: calendar
+        )
+        let importService = ImportService(
+            database: database,
+            intake: intake,
+            summaries: summaryRepo,
+            events: eventRepo,
+            settingsStore: settingsStore,
+            calendar: calendar
+        )
+        let backupService = BackupService(database: database, paths: paths, calendar: calendar)
+
+        // 8) 引擎与编排
+        let engine = ReminderEngine(clock: clock, store: stateStore, calendar: calendar)
+        let coordinator = ReminderCoordinator(
+            tasks: tasks,
+            channels: channels,
+            quietRules: quietRules,
+            engine: engine,
+            intake: intake,
+            eventRepo: eventRepo,
+            settingsStore: settingsStore,
+            stateStore: stateStore,
+            clock: clock,
+            calendar: calendar
+        )
+
+        // 9) 赋值（全部 let 属性就位后，才可以把 self 交给 AppModel）
+        self.paths = paths
+        self.database = database
+        self.intakeRepo = intake
+        self.summaryRepo = summaryRepo
+        self.eventRepo = eventRepo
+        self.settingsStore = settingsStore
+        self.clock = clock
+        self.calendar = calendar
+        self.bus = bus
+        self.stateStore = stateStore
+        self.tasks = tasks
+        self.notificationService = notificationService
+        self.sleepMonitor = sleepMonitor
+        self.frontmostMonitor = frontmostMonitor
+        self.launchAtLoginService = launchAtLoginService
+        self.soundPlayer = soundPlayer
+        self.overlayController = overlayController
+        self.menuBarController = menuBarController
+        self.quietRules = quietRules
+        self.channels = channels
+        self.progressService = progressService
+        self.exportService = exportService
+        self.importService = importService
+        self.backupService = backupService
+        self.engine = engine
+        self.coordinator = coordinator
+
+        self.model = AppModel(container: self)
+    }
+
+    // MARK: - 启动接线
+
+    func bootstrap() {
+        guard !didBootstrap else { return }
+        didBootstrap = true
+
+        wireEngine()
+        wireChannels()
+        wireMonitors()
+        wireModel()
+        wireNotificationActions()
+        wireOverlayActions()
+
+        let today = LocalDate(date: clock.now, calendar: calendar)
+        stateStore.setDay(today)
+        stateStore.replaceStates(ReminderStateStore.rebuild(
+            from: (try? eventRepo.events(on: today)) ?? [],
+            settings: settingsStore.settings
+        ))
+        coordinator.refreshCounters(for: today)
+        coordinator.rebuildDay(today)
+
+        sleepMonitor.currentIdleThresholdMinutes = settingsStore.settings.quiet.idleThresholdMinutes
+        sleepMonitor.start()
+        frontmostMonitor.start()
+
+        backupService.backupIfNeeded(today: today)
+
+        startBusConsumer()
+
+        Task { [notificationService] in
+            await notificationService.bootstrap()
+            await self.engine.handle(.notificationAuthorizationChanged(notificationService.authorization))
+            self.model.refreshAll()
+        }
+
+        model.refreshAll()
+
+        // 首次启动：Onboarding
+        if !settingsStore.settings.general.onboardingCompleted {
+            model.openOnboarding()
+        }
+    }
+
+    // MARK: 接线细节
+
+    private func wireEngine() {
+        engine.contextBuilder = { [weak coordinator] in
+            guard let coordinator = coordinator else {
+                return ReduceContext(
+                    now: Date(), schedule: .default, settings: .default, calendar: .sipMoment,
+                    drankMl: 0, quietContext: QuietContext(), quietRules: [], checkpoints: [],
+                    policies: [:], strictEscalationsToday: 0, consecutiveLongPressSkips: 0,
+                    interruptionReason: nil, copyProvider: nil
+                )
+            }
+            return coordinator.makeContext()
+        }
+
+        engine.onPresent = { [weak coordinator] delivery in
+            await coordinator?.deliver(delivery)
+        }
+        engine.onDismiss = { [weak coordinator] deliveryID in
+            await coordinator?.dismiss(deliveryID: deliveryID)
+        }
+        engine.onPresentFullScreen = { [weak coordinator] request in
+            await coordinator?.presentFullScreen(request)
+        }
+        engine.onDismissFullScreen = { [weak coordinator] windowID in
+            await coordinator?.dismissFullScreen(windowID: windowID)
+        }
+        engine.onRefresh = { [weak self] in
+            self?.refreshUI()
+        }
+        engine.onPersist = { [weak self] record in
+            try? self?.eventRepo.append(record)
+        }
+        engine.onStrictEscalation = { [weak self] in
+            self?.coordinator.noteStrictEscalation()
+        }
+        engine.onLongPressSkip = { [weak self] in
+            self?.coordinator.noteLongPressSkip()
+        }
+        engine.onStrictDegraded = { [weak self] until in
+            guard let self = self else { return }
+            try? self.settingsStore.updateUnvalidated { settings in
+                settings.reminder.strictModeDegradedUntil = until
+            }
+            self.model.settings = self.settingsStore.settings
+            self.model.showToast("严格模式连续跳过 2 次，当日已降级为普通通知")
+        }
+        engine.onDayRollover = { [weak self] day in
+            guard let self = self else { return }
+            let previous = day.previousDay(in: self.calendar)
+            self.progressService.recomputeSummary(for: previous)
+            self.stateStore.setDay(day)
+            self.coordinator.resetDayCounters()
+            self.coordinator.refreshCounters(for: day)
+            self.coordinator.rebuildDay(day)
+            self.pruneOldData(today: day)
+            self.backupService.backupIfNeeded(today: day)
+            self.model.refreshAll()
+        }
+    }
+
+    private func wireChannels() {
+        coordinator.systemSnapshot = { [weak self] in
+            guard let self = self else { return (.awake, nil, 0) }
+            return (self.sleepMonitor.sleepState,
+                    self.frontmostMonitor.frontmostBundleID,
+                    self.sleepMonitor.idleSeconds)
+        }
+
+        if let badge = channels.compactMap({ $0 as? MenuBarBadgeChannel }).first {
+            badge.onBadge = { [weak self] count in
+                self?.badgeCount = count
+                self?.refreshMenuBar()
+            }
+        }
+
+        progressService.badgeMessageProvider = { [weak self] in
+            self?.channels.compactMap({ $0 as? MenuBarBadgeChannel }).first?.lastBadgeMessage
+        }
+    }
+
+    private func wireMonitors() {
+        sleepMonitor.onEvent = { [weak self] event in
+            self?.bus.publish(.reminder(event))
+        }
+        frontmostMonitor.onEvent = { [weak self] event in
+            self?.bus.publish(.reminder(event))
+        }
+    }
+
+    private func wireModel() {
+        model.onRefreshMenuBar = { [weak self] in
+            self?.refreshMenuBar()
+        }
+        model.onShowSettings = { [weak self] in
+            guard let self = self else { return }
+            if self.settingsWindowController == nil {
+                self.settingsWindowController = SettingsWindowController(model: self.model)
+            }
+            self.settingsWindowController?.show()
+        }
+        model.onShowOnboarding = { [weak self] in
+            guard let self = self else { return }
+            if self.onboardingController == nil {
+                self.onboardingController = OnboardingWindowController(model: self.model)
+            }
+            self.onboardingController?.show()
+        }
+
+        menuBarController.attach(model: model)
+    }
+
+    private func wireNotificationActions() {
+        notificationService.onAction = { [weak self] event in
+            guard let self = self else { return }
+            switch event.action {
+            case .log250:
+                self.model.log(amountMl: ReminderConstants.quickActionAmountMl, source: .notificationAction)
+            case .snooze:
+                self.model.snoozeActive(minutes: ReminderConstants.notificationSnoozeMinutes)
+            case .skip:
+                self.model.skipActive()
+            case .none:
+                self.menuBarController.showPopover()
+            }
+        }
+    }
+
+    private func wireOverlayActions() {
+        overlayController.onAction = { [weak self] action in
+            guard let self = self else { return }
+            switch action {
+            case .log(let amount):
+                self.model.log(amountMl: amount, source: .overlay)
+            case .snooze(let minutes):
+                self.model.snoozeActive(minutes: minutes)
+            case .skip:
+                self.model.skipActive()
+            case .exitStrictMode:
+                self.model.setStrictMode(false)
+            case .dismissFloatingCard:
+                break
+            }
+        }
+    }
+
+    // MARK: 事件消费
+
+    private func startBusConsumer() {
+        busTask?.cancel()
+        busTask = Task { [weak self] in
+            guard let self = self else { return }
+            for await event in self.bus.stream() {
+                switch event {
+                case .reminder(let reminderEvent):
+                    await self.consume(reminderEvent)
+                case .intakeChanged, .settingsChanged, .progressChanged:
+                    self.refreshUI()
+                }
+            }
+        }
+    }
+
+    private func consume(_ event: ReminderEvent) async {
+        switch event {
+        case .sleep:
+            coordinator.noteInterruption(.sleep)
+        case .lock:
+            coordinator.noteInterruption(.lock)
+        case .idleBegan:
+            coordinator.noteInterruption(.idle)
+        default:
+            break
+        }
+
+        await engine.handle(event)
+
+        switch event {
+        case .wake, .unlock, .idleEnded:
+            coordinator.noteInterruption(nil)
+        default:
+            break
+        }
+        refreshUI()
+    }
+
+    /// 睡眠 / 锁屏之后恢复排期（引擎在 wake 时已按状态 reconcile，这里只做 UI 刷新）。
+    func wakeUpRefresh() {
+        engine.reconcileWakeups()
+        refreshUI()
+    }
+
+    // MARK: 设置副作用
+
+    func applySettingsSideEffects(previous: AppSettings, new: AppSettings) {
+        // Dock 图标
+        NSApp.setActivationPolicy(new.general.showDockIcon ? .regular : .accessory)
+        // 空闲阈值
+        sleepMonitor.currentIdleThresholdMinutes = new.quiet.idleThresholdMinutes
+        // 检查点重排 + 通知引擎（reducer 会按 B7 对齐已有状态）
+        Task { [engine] in
+            await engine.handle(.settingsChanged(new))
+        }
+        refreshUI()
+    }
+
+    // MARK: UI 刷新
+
+    func refreshUI() {
+        progressService.refresh()
+        model.progress = progressService.snapshot
+        refreshMenuBar()
+    }
+
+    func refreshMenuBar() {
+        let snapshot = progressService.menuBarSnapshot(badgeCount: badgeCount)
+        menuBarController.update(snapshot: snapshot)
+    }
+
+    // MARK: 清理与备份
+
+    private func pruneOldData(today: LocalDate) {
+        let retention = settingsStore.settings.general.retentionDays
+        guard retention > 0 else { return }
+        let cutoff = today.adding(days: -retention, in: calendar)
+        _ = try? intakeRepo.deleteEntries(olderThan: cutoff)
+        _ = try? eventRepo.deleteEvents(olderThan: cutoff)
+        if database.freelistCount() > 1000 {
+            database.incrementalVacuum()
+        }
+    }
+
+    func walFileSize() -> Int {
+        let walPath = paths.databaseURL.path + "-wal"
+        let size = (try? FileManager.default.attributesOfItem(atPath: walPath))?[.size] as? NSNumber
+        return size?.intValue ?? 0
+    }
+
+    // MARK: 数据库打开（含损坏恢复）
+
+    private static func openDatabase(paths: AppPaths) throws -> Database {
+        let fm = FileManager.default
+        var needsRecovery = false
+
+        if fm.fileExists(atPath: paths.databaseURL.path) {
+            if let probe = try? Database(path: paths.databaseURL.path) {
+                needsRecovery = !probe.quickCheck()
+            }
+        }
+
+        if needsRecovery {
+            // 损坏：改名保留（**绝不静默删库**），尝试从最新备份反拷
+            let stamp = Int(Date().timeIntervalSince1970)
+            let corruptURL = paths.baseDirectory
+                .appendingPathComponent("sipmoment.sqlite.corrupt-\(stamp)")
+            try? fm.moveItem(at: paths.databaseURL, to: corruptURL)
+            try? fm.removeItem(atPath: paths.databaseURL.path + "-wal")
+            try? fm.removeItem(atPath: paths.databaseURL.path + "-shm")
+            _ = BackupService.restoreLatestBackup(paths: paths)
+            AppLog(category: "container").fault("databaseCorruptRecovered")
+        }
+
+        return try Database(path: paths.databaseURL.path)
+    }
+}
+
+// MARK: - 启动入口
+
+/// 供可执行 target 调用（唯一的 public 入口）。
+public enum SipMomentBootstrap {
+    @MainActor
+    public static func run() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+    }
+}
+
+/// AppKit 委托。注意：`NSApplication.delegate` 是弱引用，`delegate` 必须由调用方强持有。
+final class AppDelegate: NSObject, NSApplicationDelegate {
+
+    private var container: AppContainer?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task { @MainActor in
+            self.start()
+        }
+    }
+
+    @MainActor
+    private func start() {
+        do {
+            let container = try AppContainer()
+            self.container = container
+            container.bootstrap()
+        } catch {
+            presentFatal(error)
+        }
+    }
+
+    /// ⌘Q 永远可用（PRD 7.4(8) 伦理红线）。
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        .terminateNow
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
+        true
+    }
+
+    @MainActor
+    private func presentFatal(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = "饮刻无法启动"
+        alert.informativeText = """
+        \(error.localizedDescription)
+
+        数据目录：\(AppPaths.standard().baseDirectory.path)
+        应用不会删除你的数据；请检查目录权限或磁盘空间后重试。
+        """
+        alert.alertStyle = .critical
+        alert.addButton(withTitle: "退出")
+        alert.runModal()
+        NSApp.terminate(nil)
+    }
+}
