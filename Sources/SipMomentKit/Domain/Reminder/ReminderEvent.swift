@@ -1,12 +1,12 @@
 import Foundation
 
-enum SleepState: String, Sendable, Equatable {
+public enum SleepState: String, Sendable, Equatable {
     case awake
     case asleep
     case locked
 }
 
-enum NotificationAuthorization: String, Sendable, Equatable {
+public enum NotificationAuthorization: String, Sendable, Equatable {
     case notDetermined
     case denied
     case authorized
@@ -14,14 +14,14 @@ enum NotificationAuthorization: String, Sendable, Equatable {
     case ephemeral
 
     /// 只有授权状态才允许投递系统通知。
-    var canDeliver: Bool {
+    public var canDeliver: Bool {
         switch self {
         case .authorized, .provisional, .ephemeral: return true
         case .denied, .notDetermined: return false
         }
     }
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .notDetermined: return "未请求"
         case .denied: return "已拒绝"
@@ -34,7 +34,7 @@ enum NotificationAuthorization: String, Sendable, Equatable {
 
 // MARK: - 事件
 
-enum ReminderEvent: Equatable, Sendable {
+public enum ReminderEvent: Equatable, Sendable {
     case checkpointReached(Checkpoint)
     case preNoticeDue(Checkpoint)
     case responseWindowElapsed(checkpointID: String)
@@ -58,7 +58,7 @@ enum ReminderEvent: Equatable, Sendable {
     case dayRollover(LocalDate)
     case clockJumped(from: Date, to: Date)
 
-    var debugName: String {
+    public var debugName: String {
         switch self {
         case .checkpointReached: return "checkpointReached"
         case .preNoticeDue: return "preNoticeDue"

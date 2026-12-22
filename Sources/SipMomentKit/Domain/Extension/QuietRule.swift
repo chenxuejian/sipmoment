@@ -1,48 +1,74 @@
 import Foundation
 
-enum QuietVerdict: Equatable, Sendable {
+public enum QuietVerdict: Equatable, Sendable {
     case allow
     case suppress(MissReason)
 
-    var isAllowed: Bool {
+    public var isAllowed: Bool {
         if case .allow = self { return true }
         return false
     }
 }
 
 /// 静默判定所需的全部输入（纯数据，无副作用）。
-struct QuietContext: Equatable, Sendable {
-    var now: Date = Date(timeIntervalSince1970: 0)
-    var schedule: WorkSchedule = .default
-    var settings: AppSettings = .default
-    var calendar: Calendar = Calendar(identifier: .gregorian)
-    var drankMl: Int = 0
-    var pauseUntil: Date? = nil
-    var sleepState: SleepState = .awake
-    var frontmostBundleID: String? = nil
-    var idleSeconds: Double = 0
+public struct QuietContext: Equatable, Sendable {
+    public var now: Date
+    public var schedule: WorkSchedule
+    public var settings: AppSettings
+    public var calendar: Calendar
+    public var drankMl: Int
+    public var pauseUntil: Date?
+    public var sleepState: SleepState
+    public var frontmostBundleID: String?
+    public var idleSeconds: Double
     /// 正在评估的检查点分钟数（午休规则用）
-    var checkpointMinute: Int? = nil
+    public var checkpointMinute: Int?
     /// 正在评估的检查点所属任务（达标静默只对饮水生效）
-    var taskID: TaskID = TaskIDs.water
+    public var taskID: TaskID
+
+    public init(
+        now: Date = Date(timeIntervalSince1970: 0),
+        schedule: WorkSchedule = .default,
+        settings: AppSettings = .default,
+        calendar: Calendar = Calendar(identifier: .gregorian),
+        drankMl: Int = 0,
+        pauseUntil: Date? = nil,
+        sleepState: SleepState = .awake,
+        frontmostBundleID: String? = nil,
+        idleSeconds: Double = 0,
+        checkpointMinute: Int? = nil,
+        taskID: TaskID = TaskIDs.water
+    ) {
+        self.now = now
+        self.schedule = schedule
+        self.settings = settings
+        self.calendar = calendar
+        self.drankMl = drankMl
+        self.pauseUntil = pauseUntil
+        self.sleepState = sleepState
+        self.frontmostBundleID = frontmostBundleID
+        self.idleSeconds = idleSeconds
+        self.checkpointMinute = checkpointMinute
+        self.taskID = taskID
+    }
 }
 
 /// 扩展点 3：静默规则。`priority` 数值越小优先级越高（对齐 PRD 7.4(7)）。
-protocol QuietRule {
+public protocol QuietRule {
     var id: String { get }
     var priority: Int { get }
     func evaluate(_ context: QuietContext) -> QuietVerdict
 }
 
 /// 有序静默链：先命中先返回。
-struct QuietPolicy {
-    let rules: [any QuietRule]
+public struct QuietPolicy {
+    public let rules: [any QuietRule]
 
-    init(rules: [any QuietRule]) {
+    public init(rules: [any QuietRule]) {
         self.rules = rules.sorted { $0.priority < $1.priority }
     }
 
-    func evaluate(_ context: QuietContext) -> QuietVerdict {
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
         for rule in rules {
             let verdict = rule.evaluate(context)
             if case .suppress = verdict { return verdict }
@@ -51,13 +77,13 @@ struct QuietPolicy {
     }
 
     /// 返回第一条命中的静默原因；全链通过返回 nil。
-    func firstSuppress(_ context: QuietContext) -> MissReason? {
+    public func firstSuppress(_ context: QuietContext) -> MissReason? {
         if case .suppress(let reason) = evaluate(context) { return reason }
         return nil
     }
 
     /// 诊断用：每条规则的评估结果。
-    func trace(_ context: QuietContext) -> [(id: String, priority: Int, verdict: QuietVerdict)] {
+    public func trace(_ context: QuietContext) -> [(id: String, priority: Int, verdict: QuietVerdict)] {
         rules.map { ($0.id, $0.priority, $0.evaluate(context)) }
     }
 }
@@ -65,11 +91,12 @@ struct QuietPolicy {
 // MARK: - 六条内置规则（按 PRD 7.4(7) 的优先级）
 
 /// 1. 用户手动暂停 → 全部静默
-struct ManualPauseRule: QuietRule {
-    let id = "manualPause"
-    let priority = 1
+public struct ManualPauseRule: QuietRule {
+    public let id = "manualPause"
+    public let priority = 1
+    public init() {}
 
-    func evaluate(_ context: QuietContext) -> QuietVerdict {
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
         if let until = context.pauseUntil, until > context.now {
             return .suppress(.manualPause)
         }
@@ -78,11 +105,12 @@ struct ManualPauseRule: QuietRule {
 }
 
 /// 2. 系统睡眠 / 锁屏 → 不提醒，唤醒后不补发
-struct SleepLockRule: QuietRule {
-    let id = "sleepLock"
-    let priority = 2
+public struct SleepLockRule: QuietRule {
+    public let id = "sleepLock"
+    public let priority = 2
+    public init() {}
 
-    func evaluate(_ context: QuietContext) -> QuietVerdict {
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
         switch context.sleepState {
         case .asleep: return .suppress(.sleep)
         case .locked: return .suppress(.lock)
@@ -92,11 +120,12 @@ struct SleepLockRule: QuietRule {
 }
 
 /// 3. 会议 / 演示白名单（前台应用 Bundle ID 命中）→ 静默，不顺延、不补发
-struct MeetingWhitelistRule: QuietRule {
-    let id = "meetingWhitelist"
-    let priority = 3
+public struct MeetingWhitelistRule: QuietRule {
+    public let id = "meetingWhitelist"
+    public let priority = 3
+    public init() {}
 
-    func evaluate(_ context: QuietContext) -> QuietVerdict {
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
         guard let bundleID = context.frontmostBundleID, !bundleID.isEmpty else { return .allow }
         if context.settings.quiet.meetingWhitelist.contains(bundleID) {
             return .suppress(.meetingWhitelist)
@@ -106,11 +135,12 @@ struct MeetingWhitelistRule: QuietRule {
 }
 
 /// 4. 空闲（连续无输入 ≥ 阈值）→ 静默，不补发
-struct IdleRule: QuietRule {
-    let id = "idle"
-    let priority = 4
+public struct IdleRule: QuietRule {
+    public let id = "idle"
+    public let priority = 4
+    public init() {}
 
-    func evaluate(_ context: QuietContext) -> QuietVerdict {
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
         let thresholdSeconds = Double(max(1, context.settings.quiet.idleThresholdMinutes)) * 60
         if context.idleSeconds >= thresholdSeconds {
             return .suppress(.idle)
@@ -120,11 +150,12 @@ struct IdleRule: QuietRule {
 }
 
 /// 5. 午休 → 静默（硬静默区间）
-struct LunchRule: QuietRule {
-    let id = "lunch"
-    let priority = 5
+public struct LunchRule: QuietRule {
+    public let id = "lunch"
+    public let priority = 5
+    public init() {}
 
-    func evaluate(_ context: QuietContext) -> QuietVerdict {
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
         let minute = context.checkpointMinute ?? context.calendar.minuteOfDay(of: context.now)
         if context.schedule.isLunch(minute: minute) {
             return .suppress(.lunch)
@@ -134,11 +165,12 @@ struct LunchRule: QuietRule {
 }
 
 /// 6. 达标 → 静默（只对饮水生效；护眼/起身没有「达标」概念）
-struct GoalReachedRule: QuietRule {
-    let id = "goalReached"
-    let priority = 6
+public struct GoalReachedRule: QuietRule {
+    public let id = "goalReached"
+    public let priority = 6
+    public init() {}
 
-    func evaluate(_ context: QuietContext) -> QuietVerdict {
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
         guard context.taskID == TaskIDs.water else { return .allow }
         let goal = context.settings.goal.dailyGoalMl
         if goal > 0 && context.drankMl >= goal {
