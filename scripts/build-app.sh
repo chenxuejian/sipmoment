@@ -34,6 +34,11 @@ for f in meeting_whitelist.json privacy.html; do
   fi
 done
 
+# App 图标
+if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
+  cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+fi
+
 # ad-hoc 签名（自用，无 Developer ID / 无公证）
 echo "==> codesign (ad-hoc)"
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || {

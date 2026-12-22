@@ -1,21 +1,10 @@
 import AppKit
 import SipMomentKit
 
-@MainActor
-func bootstrap() {
+// 直接走 Bootstrap：内部会创建 AppDelegate、设置 activation policy 并运行事件循环。
+// main.swift 顶层代码运行在主线程，用 assumeIsolated 满足 @MainActor 隔离要求。
+// 注意：不要在这里再次调用 NSApplication.shared.run()，否则会与 Bootstrap 内部的
+// app.run() 形成嵌套运行循环，导致 delegate 永远不初始化。
+MainActor.assumeIsolated {
     SipMomentBootstrap.run()
 }
-
-// 使用 NSApplicationMain 启动，确保在主线程调用 @MainActor 方法
-let app = NSApplication.shared
-app.setActivationPolicy(.regular)
-app.finishLaunching()
-
-// 在主线程异步调用 bootstrap
-DispatchQueue.main.async {
-    Task { @MainActor in
-        bootstrap()
-    }
-}
-
-app.run()
