@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - 原因枚举
 
-enum MissReason: String, Codable, Sendable, Equatable {
+public enum MissReason: String, Codable, Sendable, Equatable {
     case gateSuppressed       // shortfall < 门限
     case goalReached          // 已达标
     case manualPause
@@ -21,7 +21,7 @@ enum MissReason: String, Codable, Sendable, Equatable {
     case clockJumped          // 手动改表跨越多个检查点
     case scheduleChanged      // 工作时段被修改后消失的检查点
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .gateSuppressed: return "缺口未达门限"
         case .goalReached: return "已达标"
@@ -44,12 +44,12 @@ enum MissReason: String, Codable, Sendable, Equatable {
     }
 }
 
-enum SkipReason: String, Codable, Sendable, Equatable {
+public enum SkipReason: String, Codable, Sendable, Equatable {
     case userAction
     case longPressExit
     case strictDegraded
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .userAction: return "用户跳过"
         case .longPressExit: return "长按退出"
@@ -60,7 +60,7 @@ enum SkipReason: String, Codable, Sendable, Equatable {
 
 // MARK: - 七态（+ PreNotice 可选态）
 
-enum ReminderState: Equatable, Sendable {
+public enum ReminderState: Equatable, Sendable {
     case planned
     case preNotice
     case notified(deliveryID: DeliveryID, notifiedAt: Date, snoozeCount: Int)
@@ -71,7 +71,7 @@ enum ReminderState: Equatable, Sendable {
     case missed(reason: MissReason)
 
     /// 终态无出边（PRD 7.4(4)）。
-    var isTerminal: Bool {
+    public var isTerminal: Bool {
         switch self {
         case .completed, .skipped, .missed: return true
         default: return false
@@ -79,7 +79,7 @@ enum ReminderState: Equatable, Sendable {
     }
 
     /// 正在占用用户注意力的状态（需要 dismiss 的）。
-    var isActive: Bool {
+    public var isActive: Bool {
         switch self {
         case .notified, .escalated, .snoozed: return true
         default: return false
@@ -87,7 +87,7 @@ enum ReminderState: Equatable, Sendable {
     }
 
     /// 持久化 / 重放 / 诊断用的稳定标签。
-    var kindLabel: String {
+    public var kindLabel: String {
         switch self {
         case .planned: return "planned"
         case .preNotice: return "preNotice"
@@ -101,9 +101,9 @@ enum ReminderState: Equatable, Sendable {
     }
 
     /// 合并时「仅同状态」的判据。
-    var mergeKind: String { kindLabel }
+    public var mergeKind: String { kindLabel }
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .planned: return "计划"
         case .preNotice: return "预告"

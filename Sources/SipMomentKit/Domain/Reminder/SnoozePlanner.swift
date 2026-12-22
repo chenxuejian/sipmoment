@@ -1,7 +1,7 @@
 import Foundation
 
-struct SnoozePlan: Equatable, Sendable {
-    enum Outcome: Equatable, Sendable {
+public struct SnoozePlan: Equatable, Sendable {
+    public enum Outcome: Equatable, Sendable {
         /// 重排到新时刻（count 已 +1）
         case reschedule(at: Date, count: Int)
         /// 晚于/等于下一检查点 → 合并，不再单独排期
@@ -12,9 +12,9 @@ struct SnoozePlan: Equatable, Sendable {
         case pastWorkHours
     }
 
-    let outcome: Outcome
+    public let outcome: Outcome
 
-    init(outcome: Outcome) {
+    public init(outcome: Outcome) {
         self.outcome = outcome
     }
 }
@@ -25,9 +25,9 @@ struct SnoozePlan: Equatable, Sendable {
 /// 1. 不累加缺口 —— 只存 until 与 count，到点重新 expected(now) − drank(now)；
 /// 2. 次数上限（默认 2，可配 0–5），用尽即 Missed；
 /// 3. 晚于下一检查点则合并 —— 不额外制造一次打扰。
-enum SnoozePlanner {
+public enum SnoozePlanner {
 
-    static func planSnooze(checkpoint cp: Checkpoint,
+    public static func planSnooze(checkpoint cp: Checkpoint,
                            now: Date,
                            minutes: Int,
                            count: Int,
