@@ -7,10 +7,10 @@ import Foundation
 /// - 上班前 → 0
 /// - 上午段 / 午休 / 下午段 → round(goal × elapsed / total)，**午休期间保持当时进度值，不回落为 0**
 /// - 下班后 → goal（封顶）
-enum ExpectedIntakeCalculator {
+public enum ExpectedIntakeCalculator {
 
     /// 已流逝的活跃分钟数（只累加两个工作段内的分钟）。
-    static func elapsedActiveMinutes(at date: Date, schedule: WorkSchedule, calendar: Calendar) -> Int {
+    public static func elapsedActiveMinutes(at date: Date, schedule: WorkSchedule, calendar: Calendar) -> Int {
         let m = calendar.minuteOfDay(of: date)
 
         let morningTotal = max(0, schedule.lunchStartMinute - schedule.startMinute)
@@ -22,7 +22,7 @@ enum ExpectedIntakeCalculator {
     }
 
     /// 某一时刻「按进度应喝多少」。
-    static func expected(at date: Date, goalMl: Int, schedule: WorkSchedule, calendar: Calendar) -> Int {
+    public static func expected(at date: Date, goalMl: Int, schedule: WorkSchedule, calendar: Calendar) -> Int {
         let total = schedule.totalActiveMinutes
         guard total > 0, goalMl > 0 else { return 0 }
 
@@ -35,17 +35,17 @@ enum ExpectedIntakeCalculator {
     }
 
     /// 缺口 = max(0, expected − drank)。只统计当天，不做跨日结转。
-    static func shortfall(expectedMl: Int, drankMl: Int) -> Int {
+    public static func shortfall(expectedMl: Int, drankMl: Int) -> Int {
         max(0, expectedMl - drankMl)
     }
 
     /// 是否已达标。
-    static func isGoalReached(drankMl: Int, goalMl: Int) -> Bool {
+    public static func isGoalReached(drankMl: Int, goalMl: Int) -> Bool {
         goalMl > 0 && drankMl >= goalMl
     }
 
     /// 达成率（0...1+）。
-    static func achievement(drankMl: Int, goalMl: Int) -> Double {
+    public static func achievement(drankMl: Int, goalMl: Int) -> Double {
         guard goalMl > 0 else { return 0 }
         return Double(drankMl) / Double(goalMl)
     }

@@ -4,18 +4,18 @@ import Foundation
 
 /// 本地日历日。所有「今天 / 昨天 / 归档」都以它为准，绝不用 UTC 日或固定时区偏移。
 /// DST 安全：所有日期换算都走 `Calendar`，不做 `TimeInterval` 的「加一天」。
-struct LocalDate: Hashable, Codable, Comparable, Sendable {
-    let year: Int
-    let month: Int
-    let day: Int
+public struct LocalDate: Hashable, Codable, Comparable, Sendable {
+    public let year: Int
+    public let month: Int
+    public let day: Int
 
-    init(year: Int, month: Int, day: Int) {
+    public init(year: Int, month: Int, day: Int) {
         self.year = year
         self.month = month
         self.day = day
     }
 
-    init(date: Date, calendar: Calendar) {
+    public init(date: Date, calendar: Calendar) {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         self.year = c.year ?? 1970
         self.month = c.month ?? 1
@@ -23,7 +23,7 @@ struct LocalDate: Hashable, Codable, Comparable, Sendable {
     }
 
     /// 解析 "YYYY-MM-DD"。非法输入返回 nil。
-    init?(iso: String) {
+    public init?(iso: String) {
         let parts = iso.split(separator: "-")
         guard parts.count == 3,
               let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]),
@@ -33,10 +33,10 @@ struct LocalDate: Hashable, Codable, Comparable, Sendable {
         self.day = d
     }
 
-    var iso: String { String(format: "%04d-%02d-%02d", year, month, day) }
+    public var iso: String { String(format: "%04d-%02d-%02d", year, month, day) }
 
     /// 当日 00:00:00（本地时区）。用 Calendar 构造，DST 切换日不会偏移。
-    func startOfDay(in cal: Calendar) -> Date {
+    public func startOfDay(in cal: Calendar) -> Date {
         var comps = DateComponents()
         comps.year = year
         comps.month = month
@@ -50,7 +50,7 @@ struct LocalDate: Hashable, Codable, Comparable, Sendable {
     }
 
     /// 用 `calendar.date(byAdding: .day)` 加减天数（一天不总是 86400 秒）。
-    func adding(days: Int, in cal: Calendar) -> LocalDate {
+    public func adding(days: Int, in cal: Calendar) -> LocalDate {
         let base = startOfDay(in: cal)
         if let d = cal.date(byAdding: .day, value: days, to: base) {
             return LocalDate(date: d, calendar: cal)
@@ -58,19 +58,19 @@ struct LocalDate: Hashable, Codable, Comparable, Sendable {
         return LocalDate(date: base.addingTimeInterval(TimeInterval(days) * 86400), calendar: cal)
     }
 
-    func nextDay(in cal: Calendar) -> LocalDate { adding(days: 1, in: cal) }
-    func previousDay(in cal: Calendar) -> LocalDate { adding(days: -1, in: cal) }
+    public func nextDay(in cal: Calendar) -> LocalDate { adding(days: 1, in: cal) }
+    public func previousDay(in cal: Calendar) -> LocalDate { adding(days: -1, in: cal) }
 
     /// 0 = 周日 … 6 = 周六（Gregorian）。
-    func weekday(in cal: Calendar) -> Int {
+    public func weekday(in cal: Calendar) -> Int {
         cal.component(.weekday, from: startOfDay(in: cal))
     }
 
-    static func today(in cal: Calendar, now: Date) -> LocalDate {
+    public static func today(in cal: Calendar, now: Date) -> LocalDate {
         LocalDate(date: now, calendar: cal)
     }
 
-    static func < (l: LocalDate, r: LocalDate) -> Bool {
+    public static func < (l: LocalDate, r: LocalDate) -> Bool {
         if l.year != r.year { return l.year < r.year }
         if l.month != r.month { return l.month < r.month }
         return l.day < r.day
@@ -81,7 +81,7 @@ struct LocalDate: Hashable, Codable, Comparable, Sendable {
 
 extension Calendar {
     /// 某时刻在本地日历日的分钟数（0...1439）。
-    func minuteOfDay(of date: Date) -> Int {
+    public func minuteOfDay(of date: Date) -> Int {
         let c = dateComponents([.hour, .minute], from: date)
         return (c.hour ?? 0) * 60 + (c.minute ?? 0)
     }
@@ -89,12 +89,12 @@ extension Calendar {
     /// 某日 + 分钟数 → 绝对时刻。
     /// 工作时段在白天（08:30–18:00），用 `startOfDay + 秒偏移` 精确；
     /// 若未来支持跨凌晨的轮班，这里要改成 `date(bySettingHour:...)`。
-    func date(on day: LocalDate, minuteOfDay minute: Int) -> Date {
+    public func date(on day: LocalDate, minuteOfDay minute: Int) -> Date {
         day.startOfDay(in: self).addingTimeInterval(TimeInterval(minute * 60))
     }
 
     /// 当前使用的日历（Gregorian + 当前时区）。
-    static var sipMoment: Calendar {
+    public static var sipMoment: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone.current
         return c

@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - 校验结果
 
-enum ScheduleField: String, Codable, Sendable, CaseIterable {
+public enum ScheduleField: String, Codable, Sendable, CaseIterable {
     case start
     case lunchStart
     case afternoonStart
@@ -11,29 +11,29 @@ enum ScheduleField: String, Codable, Sendable, CaseIterable {
 }
 
 /// P0-03：四时间点必须严格递增（start < lunchStart < afternoonStart < end）。
-struct ScheduleValidation: Equatable, Sendable {
-    var errors: [ScheduleField: String]
+public struct ScheduleValidation: Equatable, Sendable {
+    public var errors: [ScheduleField: String]
 
-    init(errors: [ScheduleField: String] = [:]) {
+    public init(errors: [ScheduleField: String] = [:]) {
         self.errors = errors
     }
 
-    var isValid: Bool { errors.isEmpty }
+    public var isValid: Bool { errors.isEmpty }
 
-    static let ok = ScheduleValidation()
+    public static let ok = ScheduleValidation()
 }
 
 // MARK: - WorkSchedule
 
 /// 一天 = [start, lunchStart] ∪ [afternoonStart, end]。午休是硬静默区间。
-struct WorkSchedule: Codable, Equatable, Sendable {
-    var startMinute: Int          // 510  (08:30)
-    var lunchStartMinute: Int     // 720  (12:00)
-    var afternoonStartMinute: Int // 810  (13:30)
-    var endMinute: Int            // 1080 (18:00)
-    var intervalMinutes: Int      // 60   (15...240)
+public struct WorkSchedule: Codable, Equatable, Sendable {
+    public var startMinute: Int          // 510  (08:30)
+    public var lunchStartMinute: Int     // 720  (12:00)
+    public var afternoonStartMinute: Int // 810  (13:30)
+    public var endMinute: Int            // 1080 (18:00)
+    public var intervalMinutes: Int      // 60   (15...240)
 
-    init(startMinute: Int = 510,
+    public init(startMinute: Int = 510,
          lunchStartMinute: Int = 720,
          afternoonStartMinute: Int = 810,
          endMinute: Int = 1080,
@@ -45,25 +45,25 @@ struct WorkSchedule: Codable, Equatable, Sendable {
         self.intervalMinutes = intervalMinutes
     }
 
-    static let `default` = WorkSchedule()
+    public static let `default` = WorkSchedule()
 
     /// 两个活跃工作段。
-    var segments: [(from: Int, to: Int)] {
+    public var segments: [(from: Int, to: Int)] {
         [(startMinute, lunchStartMinute), (afternoonStartMinute, endMinute)]
     }
 
     /// 总活跃分钟数（默认 480）。
-    var totalActiveMinutes: Int {
+    public var totalActiveMinutes: Int {
         segments.reduce(0) { $0 + max(0, $1.to - $1.from) }
     }
 
-    var startHHmm: String { MinuteOfDay(clamping: startMinute).hhmm }
-    var lunchStartHHmm: String { MinuteOfDay(clamping: lunchStartMinute).hhmm }
-    var afternoonStartHHmm: String { MinuteOfDay(clamping: afternoonStartMinute).hhmm }
-    var endHHmm: String { MinuteOfDay(clamping: endMinute).hhmm }
+    public var startHHmm: String { MinuteOfDay(clamping: startMinute).hhmm }
+    public var lunchStartHHmm: String { MinuteOfDay(clamping: lunchStartMinute).hhmm }
+    public var afternoonStartHHmm: String { MinuteOfDay(clamping: afternoonStartMinute).hhmm }
+    public var endHHmm: String { MinuteOfDay(clamping: endMinute).hhmm }
 
     /// P0-03 / P0-11：不满足时返回错误字典，UI 据此高亮字段。
-    func validate() -> ScheduleValidation {
+    public func validate() -> ScheduleValidation {
         var errors: [ScheduleField: String] = [:]
 
         for (field, value) in [(ScheduleField.start, startMinute),
@@ -93,7 +93,7 @@ struct WorkSchedule: Codable, Equatable, Sendable {
     }
 
     /// 午休区间 [lunchStart, afternoonStart)
-    func isLunch(minute: Int) -> Bool {
+    public func isLunch(minute: Int) -> Bool {
         minute >= lunchStartMinute && minute < afternoonStartMinute
     }
 }

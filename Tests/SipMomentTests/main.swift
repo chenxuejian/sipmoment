@@ -7,8 +7,8 @@ let runner = TestRunner()
 
 // 注册测试套件（由工程师填充）
 // runner.add(CheckpointGeneratorTests.suite)
-// runner.add(ExpectedIntakeCalculatorTests.suite)
-// runner.add(ShortfallGateTests.suite)
+runner.add(ExpectedIntakeCalculatorTests.suite)
+runner.add(ShortfallGateTests.suite)
 // runner.add(SnoozePlannerTests.suite)
 // runner.add(WorkScheduleTests.suite)
 // runner.add(LocalDateTests.suite)
