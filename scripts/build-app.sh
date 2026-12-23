@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
 # 构建 SipMoment.app（ad-hoc 签名，自用）
-# 用法：bash scripts/build-app.sh [debug|release]
+# 用法：bash scripts/build-app.sh [debug|release] [universal]
+#   第二个参数传 universal 时构建 arm64 + x86_64 通用二进制
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 CONFIG="${1:-release}"
+UNIVERSAL="${2:-}"
 APP="$ROOT/dist/SipMoment.app"
 
-echo "==> swift build -c $CONFIG"
-swift build -c "$CONFIG" --disable-sandbox
+if [ "$UNIVERSAL" = "universal" ]; then
+  echo "==> swift build -c $CONFIG (universal: arm64 + x86_64)"
+  swift build -c "$CONFIG" --arch arm64 --arch x86_64 --disable-sandbox
+  BIN_DIR="$(swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)"
+else
+  echo "==> swift build -c $CONFIG"
+  swift build -c "$CONFIG" --disable-sandbox
+  BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+fi
 
-BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 BIN="$BIN_DIR/SipMoment"
 if [ ! -f "$BIN" ]; then
   echo "!! 找不到可执行文件：$BIN" >&2
@@ -48,4 +56,5 @@ codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || {
 
 echo "==> 完成：$APP"
 du -sh "$APP" | awk '{print "   体积：" $1}'
+lipo -archs "$APP/Contents/MacOS/SipMoment" 2>/dev/null | awk '{print "   架构：" $0}'
 codesign -dv "$APP" 2>&1 | sed -n '1,6p'

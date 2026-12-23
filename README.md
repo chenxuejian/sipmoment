@@ -5,21 +5,26 @@
 ## 功能
 
 - **菜单栏进度环**：实时显示今日饮水进度与百分比
-- **Popover 面板**：记录饮水、查看倒计时、快捷按钮
+- **Popover 面板**：进度环、已喝/目标/还差、下次提醒倒计时、快捷记录（+50/+100/+250/+500）、自定义输入、今日记录列表、暂停/恢复
 - **智能提醒**：7 状态提醒机（planned → preNotice → notified → escalated → snoozed → completed/skipped/missed）
 - **进度门控**：缺口 < max(150 ml, 8% × 目标) 时不提醒
 - **午休静默**：午休期间不生成检查点，进度保持上午段累计
-- **稍后提醒**：自定义稍后时间与次数上限
+- **上下文静默**：会议白名单（按前台应用 Bundle ID）、睡眠/锁屏、空闲、手动暂停、达标后静默
+- **稍后提醒**：自定义稍后时间与次数上限，到上限记为错过
+- **严格模式**（可选）：全屏提醒，10 秒倒计时解锁；长按 3 秒跳过；每日上限与连续跳过降级
+- **悬浮倒计时卡片**（可选）：倒计时自动关闭，不抢焦点
+- **设置窗口**：5 个 Tab（节奏/目标/提醒/数据/通用），实时校验、红字提示
+- **历史记录**：7/30 天切换、达标天数/平均达标率/总饮水统计、柱状图与每日列表
 - **数据导出/导入**：JSON / CSV 格式，按日期合并，幂等
-- **严格模式**（可选）：全屏提醒 10 秒，可按长按退出
-- **护眼 / 起身提醒**（P1，默认关闭）
+- **三步引导**：工作时段 → 目标与杯量（可按体重推荐）→ 提醒风格与通知权限
+- **护眼 / 起身提醒**（默认关闭）
 
 ## 构建
 
 ### 前置条件
 
 - macOS 13+
-- Xcode Command Line Tools（`xcode-select --version`）
+- Xcode Command Line Tools（`xcode-select --version`）或 Xcode
 - Swift 5.9+
 
 ### 编译
@@ -33,7 +38,7 @@ cd sipmoment
 swift build
 ```
 
-> **注意**：Command Line Tools 不支持 SwiftUI 属性包装器（`@State`、`@ObservedObject` 等），项目已将 UI 层转换为纯 AppKit 实现以确保 `swift build` 通过。完整 SwiftUI 版本需要使用 Xcode IDE 编译。
+> **注意**：Command Line Tools 不支持 SwiftUI 属性包装器（`@State`、`@ObservedObject` 等），项目 UI 层为纯 AppKit 实现（NSView + NSViewController + 手动 Combine 发布），`swift build` 可直接通过。
 
 ### 运行
 
@@ -56,10 +61,19 @@ swift build -c release
 使用项目内置脚本打包（生成 ad-hoc 签名应用包）：
 
 ```bash
+# 当前架构
 bash scripts/build-app.sh release
+
+# 通用二进制（arm64 + x86_64）
+bash scripts/build-app.sh release universal
 ```
 
-产物位于 `dist/SipMoment.app`。
+产物位于 `dist/SipMoment.app`，可复制到 `/Applications`：
+
+```bash
+cp -R dist/SipMoment.app /Applications/
+open /Applications/SipMoment.app
+```
 
 ### 零网络校验
 
@@ -78,39 +92,49 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-测试覆盖以下核心模块：
+当前 **128 个用例 / 11 个测试套件全部通过**：
 
-| 模块 | 测试数 |
+| 套件 | 用例数 |
 |------|--------|
-| CheckpointGenerator | 12 |
-| ExpectedIntakeCalculator | 10 |
-| ShortfallGate | 10 |
-| ReminderStateMachine | 7 |
-| SnoozePlanner | 6 |
-| MergePlanner | 12 |
+| ShortfallGate | 9 |
+| ExpectedIntakeCalculator | 15 |
+| SnoozePlanner | 5 |
+| ReminderState | 8 |
+| WorkSchedule | 9 |
+| LocalDate | 9 |
+| QuietPolicy | 12 |
+| SettingsValidator | 11 |
+| CheckpointGenerator | 14 |
+| MergePlanner | 14 |
+| ReminderStateMachine | 22 |
 
 ## 已知限制
 
-1. **Command Line Tools 不支持 SwiftUI**：UI 层已转换为纯 AppKit（NSView + NSViewController），所有 SwiftUI 宏（`@State`、`@ObservedObject`、`@Published`、`@FocusState`）已替换为手动 Combine 发布。`swift build` 可以编译通过，但部分 SwiftUI 动画和响应式行为未实现。
+1. **纯 AppKit UI**：UI 层为纯 AppKit 实现（非 SwiftUI），无系统级动画；所有交互、校验、实时刷新均已实现。
+2. **测试运行**：Command Line Tools 不含 XCTest 框架，`swift test` 无法使用，使用轻量自写测试运行器（`.build/debug/SipMomentTests`）替代。
+3. **多屏全屏模式**：严格模式支持多屏，但仅在单屏场景验证过。
+4. **签名**：打包脚本使用 ad-hoc 签名（自用），未做 Developer ID 签名与公证；首次打开如被 Gatekeeper 拦截，在「系统设置 → 隐私与安全性」中点击"仍要打开"。
+5. **体重推荐**：按 33 ml/kg 估算，仅为参考、非医疗建议。
 
-2. **Popover 面板**：原始 SwiftUI 版本已替换为纯 AppKit stub 实现。进度环、快捷按钮、自定义输入等功能以静态 UI 呈现。
+## 调试
 
-3. **设置窗口**：原始 SwiftUI TabView 已替换为 NSTabView + NSTabViewItem，各标签页内容为 stub。
+打包后的应用支持环境变量调试入口（仅用于验证 UI）：
 
-4. **引导向导**：原始 SwiftUI 三步引导已替换为纯 AppKit 占位视图。
-
-5. **悬浮卡 / 全屏严格模式**：原始 SwiftUI 视图已替换为纯 AppKit NSView。倒计时逻辑和动作按钮功能正常，但视觉样式简化。
-
-6. **测试运行**：Command Line Tools 不含 XCTest 框架，`swift test` 无法使用。项目使用轻量自写测试运行器（`.build/debug/SipMomentTests`）替代。
-
-7. **多屏全屏模式**：全屏严格模式支持多屏，但仅测试了单屏场景。
+```bash
+SIPMOMENT_DEBUG_OPEN=settings   /Applications/SipMoment.app/Contents/MacOS/SipMoment
+SIPMOMENT_DEBUG_OPEN=popover    /Applications/SipMoment.app/Contents/MacOS/SipMoment
+SIPMOMENT_DEBUG_OPEN=onboarding /Applications/SipMoment.app/Contents/MacOS/SipMoment
+SIPMOMENT_DEBUG_OPEN=fullscreen /Applications/SipMoment.app/Contents/MacOS/SipMoment
+SIPMOMENT_DEBUG_OPEN=floatingcard /Applications/SipMoment.app/Contents/MacOS/SipMoment
+SIPMOMENT_DEBUG_TAB=0..4        # 配合 settings 选中指定 Tab（0 节奏/1 目标/2 提醒/3 数据/4 通用）
+```
 
 ## 隐私
 
 - **零网络**：应用自身不发送任何网络请求
 - **零账号**：无需登录
 - **零遥测**：不收集任何使用数据
-- **数据位置**：所有数据存储在 `~/Library/Containers/com.sipmoment.SipMoment/Data/Library/Application Support/`
+- **数据位置**：所有数据存储在 `~/Library/Application Support/SipMoment/`（非沙盒，含 `sipmoment.sqlite` 与 `Backups/`）
 - **导出/导入**：JSON/CSV 导出完全在本地进行，导入仅合并缺失数据
 
 ## 架构
@@ -119,21 +143,26 @@ swift build --disable-sandbox
 SipMoment/
 ├── Sources/SipMomentKit/
 │   ├── App/                    # AppModel, AppContainer
-│   ├── Domain/                 # 核心领域逻辑
-│   │   ├── Schedule/           # CheckpointGenerator
+│   ├── Domain/                 # 核心领域逻辑（纯函数，可单测）
+│   │   ├── Schedule/           # CheckpointGenerator, WorkSchedule
 │   │   ├── Intake/             # ExpectedIntakeCalculator, ShortfallGate
-│   │   └── Reminder/           # ReminderStateMachine, SnoozePlanner, MergePlanner
-│   ├── Features/               # UI 层
-│   │   ├── MenuBar/            # MenuBarController, PopoverController
-│   │   ├── Popover/            # PopoverView (AppKit)
-│   │   ├── Settings/           # SettingsView (AppKit)
-│   │   ├── History/            # HistoryView (AppKit)
-│   │   ├── Diagnostics/        # DiagnosticsView (AppKit)
-│   │   ├── Onboarding/         # OnboardingView (AppKit)
-│   │   └── Overlay/            # OverlayWindowController, OverlayViews (AppKit)
-│   ├── Services/               # 持久化、通知、后台服务
-│   └── Infrastructure/         # 数据库、文件存储
-├── Tests/SipMomentTests/       # 单元测试
+│   │   ├── Reminder/           # ReminderStateMachine, SnoozePlanner, MergePlanner
+│   │   ├── Extension/          # QuietRule, WellnessTask, ReminderChannel
+│   │   ├── Settings/           # AppSettings, SettingsValidator
+│   │   └── Time/               # LocalDate, MinuteOfDay
+│   ├── Features/               # UI 层（纯 AppKit）
+│   │   ├── MenuBar/            # MenuBarController, ProgressRingRenderer
+│   │   ├── Popover/            # PopoverView
+│   │   ├── Settings/           # SettingsView
+│   │   ├── History/            # HistoryView
+│   │   ├── Diagnostics/        # DiagnosticsView
+│   │   ├── Onboarding/         # OnboardingView
+│   │   └── Overlay/            # OverlayWindowController, OverlayViews
+│   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator 等
+│   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 11 个套件（128 用例）
+├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json
+├── scripts/                    # build-app.sh, assert-no-network.sh
 ├── Package.swift
 └── README.md
 ```
@@ -142,8 +171,13 @@ SipMoment/
 
 ### 添加新测试
 
+1. 在 `Tests/SipMomentTests/` 新建 `XxxTests.swift`，定义 `enum XxxTests { static var suite: TestSuite { ... } }`
+2. 在 `Tests/SipMomentTests/main.swift` 注册：`runner.add(XxxTests.suite)`
+3. 运行：
+
 ```bash
-swift test
+swift build --disable-sandbox
+.build/debug/SipMomentTests
 ```
 
 ### 代码风格
