@@ -236,6 +236,30 @@ final class AppContainer {
                 case "settings": self.model.openSettings()
                 case "popover": self.menuBarController.showPopover()
                 case "onboarding": self.model.openOnboarding()
+                case "fullscreen":
+                    self.overlayController.presentFullScreen(FullScreenRequest(
+                        windowID: "debug-window",
+                        checkpointID: "debug-cp",
+                        taskID: TaskIDs.water,
+                        headline: "该喝水了",
+                        detail: "喝一杯水，稍作休息",
+                        countdownSeconds: 10,
+                        unlockableAt: Date().addingTimeInterval(10),
+                        confirmAmountMl: 250,
+                        snoozeMinutes: 10
+                    ))
+                case "floatingcard":
+                    let delivery = Delivery(
+                        id: "debug-delivery",
+                        kind: .floatingCard,
+                        taskID: TaskIDs.water,
+                        checkpointID: "debug-cp",
+                        title: "该补水了",
+                        body: "已经过了一段时间，喝口水吧",
+                        shortfallMl: 300,
+                        createdAt: Date()
+                    )
+                    _ = self.overlayController.showFloatingCard(delivery, autoDismissAfter: 15)
                 default: break
                 }
             }

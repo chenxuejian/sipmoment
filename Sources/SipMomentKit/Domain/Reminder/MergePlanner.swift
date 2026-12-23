@@ -1,12 +1,12 @@
 import Foundation
 
 /// 合并候选：一个即将投递的检查点 + 它当前的状态。
-struct MergeCandidate: Equatable, Sendable {
-    let checkpoint: Checkpoint
-    let state: ReminderState
-    let mergePriority: Int
+public struct MergeCandidate: Equatable, Sendable {
+    public let checkpoint: Checkpoint
+    public let state: ReminderState
+    public let mergePriority: Int
 
-    init(checkpoint: Checkpoint, state: ReminderState, mergePriority: Int) {
+    public init(checkpoint: Checkpoint, state: ReminderState, mergePriority: Int) {
         self.checkpoint = checkpoint
         self.state = state
         self.mergePriority = mergePriority
@@ -14,25 +14,25 @@ struct MergeCandidate: Equatable, Sendable {
 }
 
 /// 合并结果：主任务 + 可选次任务（最多 2 项）。
-struct MergeGroup: Equatable, Sendable {
-    let primary: Checkpoint
-    let secondary: Checkpoint?
+public struct MergeGroup: Equatable, Sendable {
+    public let primary: Checkpoint
+    public let secondary: Checkpoint?
 
-    init(primary: Checkpoint, secondary: Checkpoint? = nil) {
+    public init(primary: Checkpoint, secondary: Checkpoint? = nil) {
         self.primary = primary
         self.secondary = secondary
     }
 }
 
 /// 合并规则（PRD 7.4(6)）：±90 秒窗口、最多 2 项、仅同状态、`Escalated` 永不合并。
-enum MergePlanner {
+public enum MergePlanner {
 
-    static let defaultWindowSeconds = 90
-    static let defaultMaxItems = 2
+    public static let defaultWindowSeconds = 90
+    public static let defaultMaxItems = 2
 
-    static func planMerges(_ candidates: [MergeCandidate],
-                           windowSeconds: Int = defaultWindowSeconds,
-                           maxItems: Int = defaultMaxItems) -> [MergeGroup] {
+    public static func planMerges(_ candidates: [MergeCandidate],
+                                  windowSeconds: Int = defaultWindowSeconds,
+                                  maxItems: Int = defaultMaxItems) -> [MergeGroup] {
 
         // 1) 排除 escalated（严格模式升级不与普通通知绑定）
         let eligible = candidates.filter {

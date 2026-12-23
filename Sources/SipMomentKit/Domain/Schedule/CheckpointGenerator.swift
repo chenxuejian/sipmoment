@@ -5,7 +5,7 @@ import Foundation
 /// 默认参数（08:30 / 12:00 / 13:30 / 18:00，间隔 60）下恰好 10 个检查点：
 /// 08:30 opening, 09:30, 10:30, 11:30, 13:30 segmentStart,
 /// 14:30, 15:30, 16:30, 17:30, 18:00 closing
-enum CheckpointGenerator {
+public enum CheckpointGenerator {
 
     /// - Parameters:
     ///   - day: 本地日历日
@@ -13,11 +13,11 @@ enum CheckpointGenerator {
     ///   - interval: 段内步进间隔（分钟），必须 > 0
     ///   - taskID: 任务标识（决定 ID 前缀）
     ///   - calendar: 本地日历
-    static func checkpoints(for day: LocalDate,
-                            schedule: WorkSchedule,
-                            interval: Int,
-                            taskID: TaskID,
-                            calendar: Calendar) -> [Checkpoint] {
+    public static func checkpoints(for day: LocalDate,
+                                   schedule: WorkSchedule,
+                                   interval: Int,
+                                   taskID: TaskID,
+                                   calendar: Calendar) -> [Checkpoint] {
 
         let step = max(1, interval)
         let start = day.startOfDay(in: calendar)
