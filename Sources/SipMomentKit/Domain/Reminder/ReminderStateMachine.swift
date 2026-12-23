@@ -2,46 +2,74 @@ import Foundation
 
 // MARK: - 常量
 
-enum ReminderConstants {
+public enum ReminderConstants {
     /// Q10：响应窗口 10 分钟，作为常量而非设置项
-    static let responseWindowMinutes = 10
+    public static let responseWindowMinutes = 10
     /// 严格模式全屏后「我喝完了」按钮禁用时长
-    static let strictUnlockDelaySeconds: TimeInterval = 10
+    public static let strictUnlockDelaySeconds: TimeInterval = 10
     /// 检查点过期容忍：now > at + tolerance 视为过期 → 不补发
-    static let lateToleranceSeconds: TimeInterval = 120
+    public static let lateToleranceSeconds: TimeInterval = 120
     /// 通知动作「喝了 250 ml」的固定量
-    static let quickActionAmountMl = 250
+    public static let quickActionAmountMl = 250
     /// 通知动作「稍后 10 分钟」的固定间隔
-    static let notificationSnoozeMinutes = 10
+    public static let notificationSnoozeMinutes = 10
     /// 长按退出连续次数达到此值 → 当日降级
-    static let longPressSkipDegradeThreshold = 2
+    public static let longPressSkipDegradeThreshold = 2
 }
 
 // MARK: - Reducer 输入 / 输出
 
-struct ReduceContext {
-    var now: Date
-    var schedule: WorkSchedule
-    var settings: AppSettings
-    var calendar: Calendar
-    var drankMl: Int
-    var quietContext: QuietContext
-    var quietRules: [any QuietRule]
-    var checkpoints: [Checkpoint]
-    var policies: [TaskID: CheckpointPolicy]
-    var strictEscalationsToday: Int
-    var consecutiveLongPressSkips: Int
+public struct ReduceContext {
+    public var now: Date
+    public var schedule: WorkSchedule
+    public var settings: AppSettings
+    public var calendar: Calendar
+    public var drankMl: Int
+    public var quietContext: QuietContext
+    public var quietRules: [any QuietRule]
+    public var checkpoints: [Checkpoint]
+    public var policies: [TaskID: CheckpointPolicy]
+    public var strictEscalationsToday: Int
+    public var consecutiveLongPressSkips: Int
     /// 最近一次打断的原因（sleep / lock / idle），供 wake 时判定 Missed 原因
-    var interruptionReason: MissReason?
+    public var interruptionReason: MissReason?
     /// 由 Coordinator 注入：按任务生成文案（保持 reducer 不依赖具体任务）
-    var copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?
+    public var copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?
+
+    public init(now: Date,
+                schedule: WorkSchedule,
+                settings: AppSettings,
+                calendar: Calendar,
+                drankMl: Int,
+                quietContext: QuietContext,
+                quietRules: [any QuietRule],
+                checkpoints: [Checkpoint],
+                policies: [TaskID: CheckpointPolicy],
+                strictEscalationsToday: Int,
+                consecutiveLongPressSkips: Int,
+                interruptionReason: MissReason?,
+                copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?) {
+        self.now = now
+        self.schedule = schedule
+        self.settings = settings
+        self.calendar = calendar
+        self.drankMl = drankMl
+        self.quietContext = quietContext
+        self.quietRules = quietRules
+        self.checkpoints = checkpoints
+        self.policies = policies
+        self.strictEscalationsToday = strictEscalationsToday
+        self.consecutiveLongPressSkips = consecutiveLongPressSkips
+        self.interruptionReason = interruptionReason
+        self.copyProvider = copyProvider
+    }
 }
 
-struct ReduceResult: Equatable, Sendable {
-    var states: [String: ReminderState]
-    var effects: [Effect]
+public struct ReduceResult: Equatable, Sendable {
+    public var states: [String: ReminderState]
+    public var effects: [Effect]
 
-    init(states: [String: ReminderState] = [:], effects: [Effect] = []) {
+    public init(states: [String: ReminderState] = [:], effects: [Effect] = []) {
         self.states = states
         self.effects = effects
     }
@@ -55,11 +83,11 @@ struct ReduceResult: Equatable, Sendable {
 /// - `Escalated` 只有一条入边（来自 `Notified`）→ C9
 /// - `Completed / Skipped / Missed` 无出边 → 终态不再被唤醒
 /// - **没有任何边指向 `Planned`** → 不可能「重新排回计划」，即不补发的结构保证（C7）
-enum ReminderStateMachine {
+public enum ReminderStateMachine {
 
-    static func reduce(states: [String: ReminderState],
-                       event: ReminderEvent,
-                       ctx: ReduceContext) -> ReduceResult {
+    public static func reduce(states: [String: ReminderState],
+                              event: ReminderEvent,
+                              ctx: ReduceContext) -> ReduceResult {
 
         var s = states
         var fx: [Effect] = []

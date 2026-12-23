@@ -1,47 +1,77 @@
 import Foundation
 
 /// 任务上下文：任务自己算文案 / 快照时需要的全部输入（纯数据）。
-struct TaskContext {
-    let now: Date
-    let schedule: WorkSchedule
-    let settings: AppSettings
-    let calendar: Calendar
-    let drankMl: Int
-    let expectedMl: Int
-    let shortfallMl: Int
-    let isSnoozeResume: Bool
+public struct TaskContext {
+    public let now: Date
+    public let schedule: WorkSchedule
+    public let settings: AppSettings
+    public let calendar: Calendar
+    public let drankMl: Int
+    public let expectedMl: Int
+    public let shortfallMl: Int
+    public let isSnoozeResume: Bool
+
+    public init(now: Date,
+                schedule: WorkSchedule,
+                settings: AppSettings,
+                calendar: Calendar,
+                drankMl: Int,
+                expectedMl: Int,
+                shortfallMl: Int,
+                isSnoozeResume: Bool) {
+        self.now = now
+        self.schedule = schedule
+        self.settings = settings
+        self.calendar = calendar
+        self.drankMl = drankMl
+        self.expectedMl = expectedMl
+        self.shortfallMl = shortfallMl
+        self.isSnoozeResume = isSnoozeResume
+    }
 }
 
 /// 该检查点的策略：是否允许升级、合并优先级、是否参与门控。
-struct CheckpointPolicy: Equatable, Sendable {
+public struct CheckpointPolicy: Equatable, Sendable {
     /// 饮水 true；护眼/起身 false（P1-06 默认不升级）
-    var allowsEscalation: Bool
+    public var allowsEscalation: Bool
     /// water 100 / standUp 60 / eyeRest 40
-    var mergePriority: Int
+    public var mergePriority: Int
     /// 合并窗口（秒）
-    var mergeWindowSeconds: Int
+    public var mergeWindowSeconds: Int
     /// 饮水 true；护眼/起身 false（它们没有「缺口」概念）
-    var requiresShortfallGate: Bool
+    public var requiresShortfallGate: Bool
     /// nil = 不限
-    var maxPerDay: Int?
+    public var maxPerDay: Int?
 
-    static let water = CheckpointPolicy(allowsEscalation: true,
-                                        mergePriority: 100,
-                                        mergeWindowSeconds: 90,
-                                        requiresShortfallGate: true,
-                                        maxPerDay: nil)
+    public init(allowsEscalation: Bool,
+                mergePriority: Int,
+                mergeWindowSeconds: Int,
+                requiresShortfallGate: Bool,
+                maxPerDay: Int?) {
+        self.allowsEscalation = allowsEscalation
+        self.mergePriority = mergePriority
+        self.mergeWindowSeconds = mergeWindowSeconds
+        self.requiresShortfallGate = requiresShortfallGate
+        self.maxPerDay = maxPerDay
+    }
 
-    static let eyeRest = CheckpointPolicy(allowsEscalation: false,
-                                          mergePriority: 40,
-                                          mergeWindowSeconds: 90,
-                                          requiresShortfallGate: false,
-                                          maxPerDay: nil)
+    public static let water = CheckpointPolicy(allowsEscalation: true,
+                                               mergePriority: 100,
+                                               mergeWindowSeconds: 90,
+                                               requiresShortfallGate: true,
+                                               maxPerDay: nil)
 
-    static let standUp = CheckpointPolicy(allowsEscalation: false,
-                                          mergePriority: 60,
-                                          mergeWindowSeconds: 90,
-                                          requiresShortfallGate: false,
-                                          maxPerDay: nil)
+    public static let eyeRest = CheckpointPolicy(allowsEscalation: false,
+                                                 mergePriority: 40,
+                                                 mergeWindowSeconds: 90,
+                                                 requiresShortfallGate: false,
+                                                 maxPerDay: nil)
+
+    public static let standUp = CheckpointPolicy(allowsEscalation: false,
+                                                 mergePriority: 60,
+                                                 mergeWindowSeconds: 90,
+                                                 requiresShortfallGate: false,
+                                                 maxPerDay: nil)
 }
 
 /// 进度快照（菜单栏 / Popover 副标题用）。

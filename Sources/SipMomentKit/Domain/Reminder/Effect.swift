@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - 投递物
 
-enum DeliveryAction: String, Codable, Sendable {
+public enum DeliveryAction: String, Codable, Sendable {
     case log250
     case snooze
     case skip
@@ -16,7 +16,7 @@ enum DeliveryAction: String, Codable, Sendable {
     }
 }
 
-enum DeliveryKind: String, Codable, Sendable {
+public enum DeliveryKind: String, Codable, Sendable {
     case systemNotification
     case floatingCard
     case fullScreen
@@ -24,25 +24,25 @@ enum DeliveryKind: String, Codable, Sendable {
 }
 
 /// 一次提醒投递。由 reducer 构造，通道只负责投递，不构造文案。
-struct Delivery: Equatable, Sendable {
-    let id: DeliveryID
-    let kind: DeliveryKind
-    let taskID: TaskID
-    let checkpointID: String
-    let title: String
-    let body: String
-    let secondaryLine: String?
-    let expectedMl: Int?
-    let drankMl: Int?
-    let shortfallMl: Int?
-    let goalMl: Int?
-    let soundEnabled: Bool
-    let actions: [DeliveryAction]
-    let createdAt: Date
+public struct Delivery: Equatable, Sendable {
+    public let id: DeliveryID
+    public let kind: DeliveryKind
+    public let taskID: TaskID
+    public let checkpointID: String
+    public let title: String
+    public let body: String
+    public let secondaryLine: String?
+    public let expectedMl: Int?
+    public let drankMl: Int?
+    public let shortfallMl: Int?
+    public let goalMl: Int?
+    public let soundEnabled: Bool
+    public let actions: [DeliveryAction]
+    public let createdAt: Date
     /// 稍后重排后重新投递的标记（文案不同）
-    let isSnoozeResume: Bool
+    public let isSnoozeResume: Bool
 
-    init(id: DeliveryID,
+    public init(id: DeliveryID,
          kind: DeliveryKind,
          taskID: TaskID,
          checkpointID: String,
@@ -77,29 +77,49 @@ struct Delivery: Equatable, Sendable {
 
 // MARK: - 全屏严格模式请求
 
-struct FullScreenRequest: Equatable, Sendable {
-    let windowID: WindowID
-    let checkpointID: String
-    let taskID: TaskID
-    let headline: String
-    let detail: String
+public struct FullScreenRequest: Equatable, Sendable {
+    public let windowID: WindowID
+    public let checkpointID: String
+    public let taskID: TaskID
+    public let headline: String
+    public let detail: String
     /// 确认按钮禁用时长（秒），默认 10
-    let countdownSeconds: Int
-    let unlockableAt: Date
-    let confirmAmountMl: Int
-    let snoozeMinutes: Int
+    public let countdownSeconds: Int
+    public let unlockableAt: Date
+    public let confirmAmountMl: Int
+    public let snoozeMinutes: Int
+
+    public init(windowID: WindowID,
+                checkpointID: String,
+                taskID: TaskID,
+                headline: String,
+                detail: String,
+                countdownSeconds: Int,
+                unlockableAt: Date,
+                confirmAmountMl: Int,
+                snoozeMinutes: Int) {
+        self.windowID = windowID
+        self.checkpointID = checkpointID
+        self.taskID = taskID
+        self.headline = headline
+        self.detail = detail
+        self.countdownSeconds = countdownSeconds
+        self.unlockableAt = unlockableAt
+        self.confirmAmountMl = confirmAmountMl
+        self.snoozeMinutes = snoozeMinutes
+    }
 }
 
 // MARK: - 菜单栏快照
 
-struct MenuBarSnapshot: Equatable, Sendable {
-    var drankMl: Int
-    var goalMl: Int
-    var percent: Int
-    var isPaused: Bool
-    var isGoalReached: Bool
-    var badgeCount: Int
-    var accessibilityLabel: String
+public struct MenuBarSnapshot: Equatable, Sendable {
+    public var drankMl: Int
+    public var goalMl: Int
+    public var percent: Int
+    public var isPaused: Bool
+    public var isGoalReached: Bool
+    public var badgeCount: Int
+    public var accessibilityLabel: String
 
     static let empty = MenuBarSnapshot(
         drankMl: 0, goalMl: 0, percent: 0,
@@ -111,25 +131,25 @@ struct MenuBarSnapshot: Equatable, Sendable {
 // MARK: - 持久化事件记录
 
 /// `reminder_events` 表的一行（内存表示）。
-struct EventRecord: Equatable, Sendable {
-    let id: String
-    let checkpointID: String?
-    let taskID: String
+public struct EventRecord: Equatable, Sendable {
+    public let id: String
+    public let checkpointID: String?
+    public let taskID: String
     /// planned | preNotice | notified | escalated | snoozed | completed | skipped | missed
     /// | strictDailyCap | import
-    let kind: String
-    let stateBefore: String?
-    let stateAfter: String?
+    public let kind: String
+    public let stateBefore: String?
+    public let stateAfter: String?
     /// miss / skip 原因；`completed` 时承载 entryID；`snoozed` 时承载 until 的 ISO8601
-    let reason: String?
-    let localDate: LocalDate
-    let occurredAtUTC: Date
-    let expectedMl: Int?
-    let drankMl: Int?
-    let shortfallMl: Int?
-    let snoozeCount: Int?
+    public let reason: String?
+    public let localDate: LocalDate
+    public let occurredAtUTC: Date
+    public let expectedMl: Int?
+    public let drankMl: Int?
+    public let shortfallMl: Int?
+    public let snoozeCount: Int?
 
-    init(id: String = UUID().uuidString.lowercased(),
+    public init(id: String = UUID().uuidString.lowercased(),
          checkpointID: String? = nil,
          taskID: String = TaskIDs.water,
          kind: String,
@@ -160,7 +180,7 @@ struct EventRecord: Equatable, Sendable {
 
 // MARK: - 副作用（声明式）
 
-enum Effect: Equatable, Sendable {
+public enum Effect: Equatable, Sendable {
     case scheduleWakeup(at: Date, key: String)
     case cancelWakeup(key: String)
     case present(Delivery)
@@ -179,11 +199,11 @@ enum Effect: Equatable, Sendable {
 
 // MARK: - Wakeup key 约定
 
-enum WakeupKey {
-    static func checkpoint(_ id: String) -> String { "cp:\(id)" }
-    static func snooze(_ id: String) -> String { "snooze:\(id)" }
-    static func window(_ id: String) -> String { "window:\(id)" }
-    static func escalate(_ id: String) -> String { "escalate:\(id)" }
-    static let dayRollover = "dayRollover"
-    static let idleTick = "idleTick"
+public enum WakeupKey {
+    public static func checkpoint(_ id: String) -> String { "cp:\(id)" }
+    public static func snooze(_ id: String) -> String { "snooze:\(id)" }
+    public static func window(_ id: String) -> String { "window:\(id)" }
+    public static func escalate(_ id: String) -> String { "escalate:\(id)" }
+    public static let dayRollover = "dayRollover"
+    public static let idleTick = "idleTick"
 }

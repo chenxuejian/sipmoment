@@ -16,6 +16,7 @@ runner.add(WorkScheduleTests.suite)
 runner.add(LocalDateTests.suite)
 runner.add(QuietPolicyTests.suite)
 runner.add(SettingsValidatorTests.suite)
+runner.add(ReminderStateMachineTests.suite)
 
 let success = runner.run()
 exit(success ? 0 : 1)

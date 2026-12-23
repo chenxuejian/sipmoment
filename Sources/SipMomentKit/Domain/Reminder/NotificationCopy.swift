@@ -1,12 +1,12 @@
 import Foundation
 
 /// 解释性文案：给数字与原因，不催促（PRD 7.1 原则 2）。
-struct NotificationCopy: Equatable, Sendable {
-    let title: String
-    let body: String
-    let secondaryLine: String?
+public struct NotificationCopy: Equatable, Sendable {
+    public let title: String
+    public let body: String
+    public let secondaryLine: String?
 
-    init(title: String, body: String, secondaryLine: String? = nil) {
+    public init(title: String, body: String, secondaryLine: String? = nil) {
         self.title = title
         self.body = body
         self.secondaryLine = secondaryLine
