@@ -6,7 +6,7 @@
 
 - **菜单栏进度环**：实时显示今日饮水进度与百分比
 - **Popover 面板**：记录饮水、查看倒计时、快捷按钮
-- **智能提醒**：7 状态提醒机��（planned → preNotice → notified → escalated → snoozed → completed/skipped/missed）
+- **智能提醒**：7 状态提醒机（planned → preNotice → notified → escalated → snoozed → completed/skipped/missed）
 - **进度门控**：缺口 < max(150 ml, 8% × 目标) 时不提醒
 - **午休静默**：午休期间不生成检查点，进度保持上午段累计
 - **稍后提醒**：自定义稍后时间与次数上限
