@@ -227,6 +227,18 @@ final class AppContainer {
         if !settingsStore.settings.general.onboardingCompleted {
             model.openOnboarding()
         }
+
+        // 调试入口（仅当设置了环境变量 SIPMOMENT_DEBUG_OPEN 时生效）
+        if let target = ProcessInfo.processInfo.environment["SIPMOMENT_DEBUG_OPEN"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self = self else { return }
+                switch target {
+                case "settings": self.model.openSettings()
+                case "popover": self.menuBarController.showPopover()
+                default: break
+                }
+            }
+        }
     }
 
     // MARK: 接线细节

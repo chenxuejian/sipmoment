@@ -93,6 +93,33 @@ final class AppModel: ObservableObject {
         didSet { _onboardingPresentedSubject.send(onboardingPresented) }
     }
 
+    // MARK: - 公开的发布者（供 AppKit 视图订阅刷新）
+
+    var progressPublisher: AnyPublisher<ProgressSnapshot, Never> {
+        _progressSubject.eraseToAnyPublisher()
+    }
+    var settingsPublisher: AnyPublisher<AppSettings, Never> {
+        _settingsSubject.eraseToAnyPublisher()
+    }
+    var historyPublisher: AnyPublisher<[DaySummary], Never> {
+        _historySubject.eraseToAnyPublisher()
+    }
+    var diagnosticsPublisher: AnyPublisher<DiagnosticsSnapshot, Never> {
+        _diagnosticsSubject.eraseToAnyPublisher()
+    }
+    var validationErrorsPublisher: AnyPublisher<[SettingsField: String], Never> {
+        _validationErrorsSubject.eraseToAnyPublisher()
+    }
+    var launchAtLoginStatusPublisher: AnyPublisher<LaunchAtLoginService.Status, Never> {
+        _launchAtLoginStatusSubject.eraseToAnyPublisher()
+    }
+    var notificationAuthorizationPublisher: AnyPublisher<NotificationAuthorization, Never> {
+        _notificationAuthorizationSubject.eraseToAnyPublisher()
+    }
+    var toastPublisher: AnyPublisher<String?, Never> {
+        _toastSubject.eraseToAnyPublisher()
+    }
+
     /// 由 AppContainer 接线
     var onRefreshMenuBar: (() -> Void)?
     var onShowSettings: (() -> Void)?
