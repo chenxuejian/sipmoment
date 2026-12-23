@@ -1,13 +1,258 @@
 import Foundation
 import AppKit
+import Combine
 
-/// 纯 AppKit 实现：历史记录视图（stub，用于 swift build 通过）。
-/// 原始 SwiftUI 版本因 @ObservedObject 宏无法在 Command Line Tools 下编译。
-final class HistoryView: NSViewController {
+// MARK: - 柱状图
+
+/// 自绘每日饮水量柱状图（CoreGraphics）：柱形 + 虚线目标线 + 日期标注。
+@MainActor
+final class HistoryBarChartView: NSView {
+
+    private var summaries: [DaySummary] = []
+
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func update(summaries: [DaySummary]) {
+        self.summaries = summaries
+        needsDisplay = true
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+
+        let bounds = self.bounds
+        guard bounds.width > 20, bounds.height > 20 else { return }
+
+        let leftInset: CGFloat = 4
+        let rightInset: CGFloat = 4
+        let topInset: CGFloat = 16
+        let bottomInset: CGFloat = 16
+        let chartRect = CGRect(
+            x: leftInset,
+            y: topInset,
+            width: max(1, bounds.width - leftInset - rightInset),
+            height: max(1, bounds.height - topInset - bottomInset)
+        )
+
+        let maxTotal = summaries.map { $0.totalMl }.max() ?? 0
+        let goal = summaries.map { $0.goalMl }.max() ?? 2000
+
+        // 全部为 0 时显示空状态
+        if summaries.isEmpty || maxTotal <= 0 {
+            let text = "暂无记录" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 12),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+            let size = text.size(withAttributes: attrs)
+            text.draw(
+                at: NSPoint(
+                    x: chartRect.midX - size.width / 2,
+                    y: chartRect.midY - size.height / 2
+                ),
+                withAttributes: attrs
+            )
+            return
+        }
+
+        let maxValue = Double(max(goal, maxTotal, 1))
+        let baselineY = chartRect.maxY
+
+        // 目标线（虚线）
+        let goalY = baselineY - CGFloat(Double(goal) / maxValue) * chartRect.height
+        if let ctx = NSGraphicsContext.current?.cgContext {
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor.secondaryLabelColor.withAlphaComponent(0.6).cgColor)
+            ctx.setLineWidth(1)
+            ctx.setLineDash(phase: 0, lengths: [3, 3])
+            ctx.move(to: CGPoint(x: chartRect.minX, y: goalY))
+            ctx.addLine(to: CGPoint(x: chartRect.maxX, y: goalY))
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        let goalText = "目标 \(goal) ml" as NSString
+        let goalAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        let goalSize = goalText.size(withAttributes: goalAttrs)
+        let goalTextY = max(0, goalY - goalSize.height - 1)
+        goalText.draw(at: NSPoint(x: chartRect.minX + 2, y: goalTextY), withAttributes: goalAttrs)
+
+        // 柱形
+        let count = summaries.count
+        let slot = chartRect.width / CGFloat(count)
+        let barWidth = min(max(2, slot * 0.62), 24)
+
+        for (index, summary) in summaries.enumerated() {
+            guard summary.totalMl > 0 else { continue }
+            let ratio = min(1.0, Double(summary.totalMl) / maxValue)
+            let barHeight = max(2, CGFloat(ratio) * chartRect.height)
+            let x = chartRect.minX + slot * CGFloat(index) + (slot - barWidth) / 2
+            let rect = CGRect(x: x, y: baselineY - barHeight, width: barWidth, height: barHeight)
+
+            let color: NSColor = summary.metGoal
+                ? NSColor.controlAccentColor
+                : NSColor.secondaryLabelColor.withAlphaComponent(0.45)
+            color.setFill()
+
+            let radius = min(2, barWidth / 2, barHeight / 2)
+            let path = CGPath(
+                roundedRect: rect,
+                cornerWidth: radius,
+                cornerHeight: radius,
+                transform: nil
+            )
+            if let ctx = NSGraphicsContext.current?.cgContext {
+                ctx.addPath(path)
+                ctx.fillPath()
+            }
+        }
+
+        // 日期标注
+        let dateAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        for (index, summary) in summaries.enumerated() {
+            let shouldLabel: Bool
+            if count <= 10 {
+                shouldLabel = true
+            } else {
+                shouldLabel = (index % 5 == 0) || (index == count - 1)
+            }
+            guard shouldLabel else { continue }
+
+            let label = "\(summary.localDate.month)/\(summary.localDate.day)" as NSString
+            let size = label.size(withAttributes: dateAttrs)
+            let centerX = chartRect.minX + slot * (CGFloat(index) + 0.5)
+            var x = centerX - size.width / 2
+            x = max(0, min(x, bounds.width - size.width))
+            label.draw(at: NSPoint(x: x, y: baselineY + 2), withAttributes: dateAttrs)
+        }
+    }
+}
+
+// MARK: - 每日列表单元格
+
+@MainActor
+final class HistoryDayCellView: NSTableCellView {
+
+    private let dateLabel = NSTextField(labelWithString: "")
+    private let amountLabel = NSTextField(labelWithString: "")
+    private let percentLabel = NSTextField(labelWithString: "")
+    private let metLabel = NSTextField(labelWithString: "")
+    private let countLabel = NSTextField(labelWithString: "")
+
+    private static let weekdayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setup()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setup() {
+        let mono = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+
+        dateLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        dateLabel.textColor = NSColor.labelColor
+        dateLabel.alignment = .left
+
+        amountLabel.font = mono
+        amountLabel.textColor = NSColor.labelColor
+        amountLabel.alignment = .right
+
+        percentLabel.font = mono
+        percentLabel.textColor = NSColor.secondaryLabelColor
+        percentLabel.alignment = .right
+
+        metLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        metLabel.alignment = .center
+
+        countLabel.font = mono
+        countLabel.textColor = NSColor.secondaryLabelColor
+        countLabel.alignment = .left
+        countLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        countLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let stack = NSStackView(views: [dateLabel, amountLabel, percentLabel, metLabel, countLabel])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.distribution = .fill
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        dateLabel.translatesAutoresizingMaskIntoConstraints = false
+        amountLabel.translatesAutoresizingMaskIntoConstraints = false
+        percentLabel.translatesAutoresizingMaskIntoConstraints = false
+        metLabel.translatesAutoresizingMaskIntoConstraints = false
+        countLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            dateLabel.widthAnchor.constraint(equalToConstant: 86),
+            amountLabel.widthAnchor.constraint(equalToConstant: 112),
+            percentLabel.widthAnchor.constraint(equalToConstant: 42),
+            metLabel.widthAnchor.constraint(equalToConstant: 16),
+        ])
+    }
+
+    func configure(with summary: DaySummary) {
+        let weekdayIndex = summary.localDate.weekday(in: Calendar.sipMoment) - 1
+        let weekday = Self.weekdayNames[max(0, min(6, weekdayIndex))]
+        let dateText = String(format: "%02d-%02d %@", summary.localDate.month, summary.localDate.day, weekday)
+        dateLabel.stringValue = dateText
+
+        amountLabel.stringValue = "\(summary.totalMl) / \(summary.goalMl) ml"
+        let percent = Int((summary.achievementRate * 100).rounded())
+        percentLabel.stringValue = "\(percent)%"
+        metLabel.stringValue = summary.metGoal ? "✓" : "—"
+        metLabel.textColor = summary.metGoal ? NSColor.systemGreen : NSColor.tertiaryLabelColor
+        countLabel.stringValue = "\(summary.entryCount) 条"
+    }
+}
+
+// MARK: - 历史记录视图
+
+/// 纯 AppKit 实现：历史记录视图（统计 + 柱状图 + 每日列表）。
+@MainActor
+final class HistoryView: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
 
     private let model: AppModel
-    private var tableView: NSTableView?
+    private var cancellables = Set<AnyCancellable>()
+
     private var segmentControl: NSSegmentedControl?
+    private var summaryLabel: NSTextField?
+    private var chartView: HistoryBarChartView?
+    private var tableView: NSTableView?
+
+    private var summaries: [DaySummary] = []
+    /// 列表展示用：最近日期在前
+    private var rows: [DaySummary] = []
 
     init(model: AppModel) {
         self.model = model
@@ -25,6 +270,9 @@ final class HistoryView: NSViewController {
         view.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
 
         setupUI()
+        subscribe()
+        apply(model.history)
+        model.refreshHistory()
     }
 
     private func setupUI() {
@@ -32,19 +280,127 @@ final class HistoryView: NSViewController {
                                          trackingMode: .selectOne,
                                          target: self,
                                          action: #selector(segmentChanged(_:)))
-        segment.frame = NSRect(x: 12, y: view.bounds.maxY - 40, width: 200, height: 24)
+        segment.translatesAutoresizingMaskIntoConstraints = false
+        segment.selectedSegment = model.historyRange == 30 ? 1 : 0
         view.addSubview(segment)
         segmentControl = segment
 
-        let label = NSTextField(labelWithString: "历史记录（stub 实现，原始 SwiftUI 版本需 Xcode 编译）")
-        label.font = NSFont.systemFont(ofSize: 12)
-        label.textColor = NSColor.secondaryLabelColor
-        label.frame = NSRect(x: 12, y: view.bounds.maxY - 80, width: 400, height: 20)
-        view.addSubview(label)
+        let summary = NSTextField(labelWithString: "")
+        summary.translatesAutoresizingMaskIntoConstraints = false
+        summary.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        summary.textColor = NSColor.secondaryLabelColor
+        summary.alignment = .right
+        summary.lineBreakMode = .byTruncatingTail
+        summary.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.addSubview(summary)
+        summaryLabel = summary
+
+        let chart = HistoryBarChartView(frame: .zero)
+        view.addSubview(chart)
+        chartView = chart
+
+        let scrollView = NSScrollView()
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+
+        let table = NSTableView()
+        table.headerView = nil
+        table.rowHeight = 22
+        table.intercellSpacing = NSSize(width: 0, height: 2)
+        table.backgroundColor = .clear
+        table.selectionHighlightStyle = .none
+        table.allowsEmptySelection = true
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.autoresizingMask = [.width]
+
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("day"))
+        column.resizingMask = .autoresizingMask
+        column.width = 480
+        table.addTableColumn(column)
+        table.delegate = self
+        table.dataSource = self
+
+        scrollView.documentView = table
+        view.addSubview(scrollView)
+        tableView = table
+
+        NSLayoutConstraint.activate([
+            segment.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
+            segment.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            segment.heightAnchor.constraint(equalToConstant: 24),
+
+            summary.leadingAnchor.constraint(equalTo: segment.trailingAnchor, constant: 10),
+            summary.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            summary.centerYAnchor.constraint(equalTo: segment.centerYAnchor),
+
+            chart.topAnchor.constraint(equalTo: segment.bottomAnchor, constant: 6),
+            chart.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            chart.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            chart.heightAnchor.constraint(equalToConstant: 108),
+
+            scrollView.topAnchor.constraint(equalTo: chart.bottomAnchor, constant: 4),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+    }
+
+    private func subscribe() {
+        model.historyPublisher
+            .sink { [weak self] list in
+                self?.apply(list)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func apply(_ list: [DaySummary]) {
+        summaries = list
+        rows = Array(list.reversed())
+
+        if let segment = segmentControl {
+            segment.selectedSegment = model.historyRange == 30 ? 1 : 0
+        }
+
+        let dayCount = list.count
+        let metCount = list.filter { $0.metGoal }.count
+        let avgRate = dayCount > 0
+            ? list.reduce(0.0) { $0 + $1.achievementRate } / Double(dayCount)
+            : 0
+        let avgPercent = Int((avgRate * 100).rounded())
+        let totalMl = list.reduce(0) { $0 + $1.totalMl }
+        summaryLabel?.stringValue = "达标天数 \(metCount) / \(dayCount) 天 · 平均达标率 \(avgPercent)% · 总饮水 \(totalMl) ml"
+
+        chartView?.update(summaries: list)
+        tableView?.reloadData()
     }
 
     @objc private func segmentChanged(_ sender: NSSegmentedControl) {
-        let days = sender.selectedSegment == 0 ? 7 : 30
+        let days = sender.selectedSegment == 1 ? 30 : 7
         model.setHistoryRange(days)
+    }
+
+    // MARK: - NSTableViewDataSource / Delegate
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        rows.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard row >= 0, row < rows.count else { return nil }
+        let identifier = NSUserInterfaceItemIdentifier("HistoryDayCell")
+        let cell: HistoryDayCellView
+        if let reused = tableView.makeView(withIdentifier: identifier, owner: self) as? HistoryDayCellView {
+            cell = reused
+        } else {
+            let created = HistoryDayCellView(frame: .zero)
+            created.identifier = identifier
+            cell = created
+        }
+        cell.configure(with: rows[row])
+        return cell
     }
 }

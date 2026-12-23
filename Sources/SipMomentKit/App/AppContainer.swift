@@ -235,6 +235,7 @@ final class AppContainer {
                 switch target {
                 case "settings": self.model.openSettings()
                 case "popover": self.menuBarController.showPopover()
+                case "onboarding": self.model.openOnboarding()
                 default: break
                 }
             }

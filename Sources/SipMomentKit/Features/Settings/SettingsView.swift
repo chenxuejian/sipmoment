@@ -134,6 +134,11 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             tabView.addTabViewItem(item)
         }
         tabView.selectTabViewItem(at: 0)
+        // 调试入口：SIPMOMENT_DEBUG_TAB=0..4 启动时直接选中对应 Tab
+        if let raw = ProcessInfo.processInfo.environment["SIPMOMENT_DEBUG_TAB"],
+           let idx = Int(raw), idx >= 0, idx < tabView.numberOfTabViewItems {
+            tabView.selectTabViewItem(at: idx)
+        }
 
         // 分隔线
         let divider = NSView()
