@@ -2,81 +2,81 @@ import Foundation
 
 // MARK: - 导出 Schema（对齐架构 6.3）
 
-struct ExportAppInfo: Codable {
-    var name: String
-    var version: String
-    var build: String
+public struct ExportAppInfo: Codable {
+    public var name: String
+    public var version: String
+    public var build: String
 }
 
-struct ExportTimeZone: Codable {
-    var identifier: String
-    var secondsFromGMT: Int
+public struct ExportTimeZone: Codable {
+    public var identifier: String
+    public var secondsFromGMT: Int
 }
 
-struct ExportCounts: Codable {
-    var days: Int
-    var entries: Int
+public struct ExportCounts: Codable {
+    public var days: Int
+    public var entries: Int
 }
 
-struct ExportEntry: Codable {
-    var id: String
-    var occurredAt: Date
-    var localDate: String
-    var amountMl: Int
-    var source: String
-    var beverageType: String
-    var hydrationFactor: Double
-    var externalId: String?
-    var deleted: Bool
-    var createdAt: Date
+public struct ExportEntry: Codable {
+    public var id: String
+    public var occurredAt: Date
+    public var localDate: String
+    public var amountMl: Int
+    public var source: String
+    public var beverageType: String
+    public var hydrationFactor: Double
+    public var externalId: String?
+    public var deleted: Bool
+    public var createdAt: Date
 }
 
-struct ExportDay: Codable {
-    var localDate: String
-    var goalMl: Int
-    var totalMl: Int
-    var entries: [ExportEntry]
+public struct ExportDay: Codable {
+    public var localDate: String
+    public var goalMl: Int
+    public var totalMl: Int
+    public var entries: [ExportEntry]
 }
 
-struct ExportOverride: Codable {
-    var localDate: String
-    var endMinute: Int?
-    var note: String?
+public struct ExportOverride: Codable {
+    public var localDate: String
+    public var endMinute: Int?
+    public var note: String?
 }
 
-struct ExportBundle: Codable {
-    var schemaVersion: Int
-    var app: ExportAppInfo
-    var exportedAt: Date
-    var timeZone: ExportTimeZone
-    var counts: ExportCounts
-    var settings: AppSettings
-    var days: [ExportDay]
-    var scheduleOverrides: [ExportOverride]
-    var reminderEvents: [ExportEvent]?
+public struct ExportBundle: Codable {
+    public var schemaVersion: Int
+    public var app: ExportAppInfo
+    public var exportedAt: Date
+    public var timeZone: ExportTimeZone
+    public var counts: ExportCounts
+    public var settings: AppSettings
+    public var days: [ExportDay]
+    public var scheduleOverrides: [ExportOverride]
+    public var reminderEvents: [ExportEvent]?
 }
 
-struct ExportEvent: Codable {
-    var id: String
-    var checkpointId: String?
-    var taskId: String
-    var kind: String
-    var stateBefore: String?
-    var stateAfter: String?
-    var reason: String?
-    var localDate: String
-    var occurredAt: Date
-    var expectedMl: Int?
-    var drankMl: Int?
-    var shortfallMl: Int?
-    var snoozeCount: Int?
+public struct ExportEvent: Codable {
+    public var id: String
+    public var checkpointId: String?
+    public var taskId: String
+    public var kind: String
+    public var stateBefore: String?
+    public var stateAfter: String?
+    public var reason: String?
+    public var localDate: String
+    public var occurredAt: Date
+    public var expectedMl: Int?
+    public var drankMl: Int?
+    public var shortfallMl: Int?
+    public var snoozeCount: Int?
 }
 
 // MARK: - ExportService
 
-final class ExportService {
+public final class ExportService {
 
-    static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 1
 
     private let intake: IntakeRepository
     private let summaries: DaySummaryRepository
@@ -84,7 +84,7 @@ final class ExportService {
     private let settingsStore: SettingsStore
     private let calendar: Calendar
 
-    init(intake: IntakeRepository,
+    public init(intake: IntakeRepository,
          summaries: DaySummaryRepository,
          events: ReminderEventRepository,
          settingsStore: SettingsStore,
@@ -98,7 +98,7 @@ final class ExportService {
 
     // MARK: JSON
 
-    func buildBundle(from: LocalDate, to: LocalDate, includeEvents: Bool = false) throws -> ExportBundle {
+    public func buildBundle(from: LocalDate, to: LocalDate, includeEvents: Bool = false) throws -> ExportBundle {
         let allEntries = try intake.allEntries(from: from, to: to)
 
         let grouped = Dictionary(grouping: allEntries) { $0.localDate }
@@ -172,7 +172,7 @@ final class ExportService {
         return bundle
     }
 
-    func encodeJSON(from: LocalDate, to: LocalDate, includeEvents: Bool = false) throws -> Data {
+    public func encodeJSON(from: LocalDate, to: LocalDate, includeEvents: Bool = false) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -180,7 +180,7 @@ final class ExportService {
     }
 
     @discardableResult
-    func writeJSON(from: LocalDate, to: LocalDate, includeEvents: Bool = false, to url: URL) throws -> Int {
+    public func writeJSON(from: LocalDate, to: LocalDate, includeEvents: Bool = false, to url: URL) throws -> Int {
         let data = try encodeJSON(from: from, to: to, includeEvents: includeEvents)
         try FileWriter.atomicWrite(data: data, to: url)
         return data.count
@@ -188,7 +188,7 @@ final class ExportService {
 
     // MARK: CSV（按日汇总）
 
-    func csvString(from: LocalDate, to: LocalDate) throws -> String {
+    public func csvString(from: LocalDate, to: LocalDate) throws -> String {
         let rows = try summaries.summaries(from: from, to: to)
         var lines: [String] = []
         lines.append("localDate,goalMl,totalMl,achievementRatePct,entryCount,metGoal,checkpointsTotal,checkpointsCompleted,checkpointsSkipped,checkpointsMissed,strictTriggered")
@@ -213,7 +213,7 @@ final class ExportService {
         return "\u{FEFF}" + lines.joined(separator: "\r\n") + "\r\n"
     }
 
-    func writeCSV(from: LocalDate, to: LocalDate, to url: URL) throws {
+    public func writeCSV(from: LocalDate, to: LocalDate, to url: URL) throws {
         let csv = try csvString(from: from, to: to)
         guard let data = csv.data(using: .utf8) else {
             throw ExportError.encodingFailed
@@ -222,11 +222,11 @@ final class ExportService {
     }
 }
 
-enum ExportError: Error, LocalizedError {
+public enum ExportError: Error, LocalizedError {
     case encodingFailed
     case unsupportedSchema(Int)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .encodingFailed: return "导出编码失败"
         case .unsupportedSchema(let version): return "文件来自更新版本（schema v\(version)），请升级应用"

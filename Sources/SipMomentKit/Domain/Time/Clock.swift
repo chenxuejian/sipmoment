@@ -1,7 +1,7 @@
 import Foundation
 
 /// 时钟抽象。Domain / Services 只依赖它，测试用 FakeClock 替换。
-protocol Clock: AnyObject {
+public protocol Clock: AnyObject {
     /// 墙钟，用于一切「几点」计算。
     var now: Date { get }
     /// 单调时钟（ContinuousClock 在系统睡眠期间继续走）。

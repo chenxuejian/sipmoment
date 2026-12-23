@@ -75,19 +75,19 @@ public struct CheckpointPolicy: Equatable, Sendable {
 }
 
 /// 进度快照（菜单栏 / Popover 副标题用）。
-struct TaskSnapshot: Equatable, Sendable {
-    let taskID: TaskID
-    let headline: String
-    let detail: String
-    let done: Int
-    let total: Int
+public struct TaskSnapshot: Equatable, Sendable {
+    public let taskID: TaskID
+    public let headline: String
+    public let detail: String
+    public let done: Int
+    public let total: Int
 }
 
 /// 扩展点 1：可插拔任务。
 ///
 /// 新增护眼 / 起身 / 自定义任务 = 实现本协议 + 在 `AppContainer` 注册一行，
 /// **不需要修改 `ReminderCoordinator` / `ReminderEngine` / reducer**。
-protocol WellnessTask: AnyObject {
+public protocol WellnessTask: AnyObject {
     var id: TaskID { get }
     var displayName: String { get }
 

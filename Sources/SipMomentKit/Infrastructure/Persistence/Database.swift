@@ -3,13 +3,13 @@ import SQLite3
 
 // MARK: - 错误
 
-enum DatabaseError: Error, LocalizedError {
+public enum DatabaseError: Error, LocalizedError {
     case open(String)
     case prepare(String)
     case execution(String)
     case corrupt(String)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .open(let m): return "打开数据库失败：\(m)"
         case .prepare(let m): return "SQL 预处理失败：\(m)"
@@ -21,46 +21,46 @@ enum DatabaseError: Error, LocalizedError {
 
 // MARK: - 值
 
-enum SQLValue: Equatable {
+public enum SQLValue: Equatable {
     case null
     case int(Int)
     case double(Double)
     case text(String)
 
-    static func opt(_ value: String?) -> SQLValue {
+    public static func opt(_ value: String?) -> SQLValue {
         guard let value = value else { return .null }
         return .text(value)
     }
 
-    static func opt(_ value: Int?) -> SQLValue {
+    public static func opt(_ value: Int?) -> SQLValue {
         guard let value = value else { return .null }
         return .int(value)
     }
 
-    static func opt(_ value: Double?) -> SQLValue {
+    public static func opt(_ value: Double?) -> SQLValue {
         guard let value = value else { return .null }
         return .double(value)
     }
 
-    static func opt(_ value: Date?) -> SQLValue {
+    public static func opt(_ value: Date?) -> SQLValue {
         guard let value = value else { return .null }
         return .text(ISODate.string(from: value))
     }
 
-    static func bool(_ value: Bool) -> SQLValue {
+    public static func bool(_ value: Bool) -> SQLValue {
         .int(value ? 1 : 0)
     }
 }
 
 /// 一行结果（列名 → 值）。列数少、查询简单，字典足够。
-struct Row {
+public struct Row {
     private let columns: [String: SQLValue]
 
-    init(_ columns: [String: SQLValue]) {
+    public init(_ columns: [String: SQLValue]) {
         self.columns = columns
     }
 
-    func int(_ key: String) -> Int? {
+    public func int(_ key: String) -> Int? {
         switch columns[key] {
         case .int(let v)?: return v
         case .double(let v)?: return Int(v)
@@ -68,7 +68,7 @@ struct Row {
         }
     }
 
-    func double(_ key: String) -> Double? {
+    public func double(_ key: String) -> Double? {
         switch columns[key] {
         case .double(let v)?: return v
         case .int(let v)?: return Double(v)
@@ -76,16 +76,16 @@ struct Row {
         }
     }
 
-    func string(_ key: String) -> String? {
+    public func string(_ key: String) -> String? {
         if case .text(let v)? = columns[key] { return v }
         return nil
     }
 
-    func bool(_ key: String) -> Bool {
+    public func bool(_ key: String) -> Bool {
         (int(key) ?? 0) != 0
     }
 
-    func date(_ key: String) -> Date? {
+    public func date(_ key: String) -> Date? {
         guard let s = string(key) else { return nil }
         return ISODate.date(from: s)
     }
@@ -97,14 +97,14 @@ private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self
 
 /// sqlite3 的薄封装：prepare / bind / step / 事务。
 /// 单进程、单写者，用递归锁保证嵌套调用安全。
-final class Database: @unchecked Sendable {
+public final class Database: @unchecked Sendable {
 
     private var handle: OpaquePointer?
     private let lock = NSRecursiveLock()
     private var transactionDepth = 0
 
     /// 打开（或创建）磁盘数据库。
-    init(path: String) throws {
+    public init(path: String) throws {
         var h: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         let rc = sqlite3_open_v2(path, &h, flags, nil)
@@ -119,7 +119,7 @@ final class Database: @unchecked Sendable {
     }
 
     /// 内存数据库（测试用）。
-    init(inMemory: Bool) throws {
+    public init(inMemory: Bool) throws {
         var h: OpaquePointer?
         let rc = sqlite3_open_v2(":memory:", &h, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
         guard rc == SQLITE_OK, let opened = h else {
@@ -152,7 +152,7 @@ final class Database: @unchecked Sendable {
 
     // MARK: 基础执行
 
-    func execute(_ sql: String) throws {
+    public func execute(_ sql: String) throws {
         lock.lock()
         defer { lock.unlock() }
         guard let handle = handle else { throw DatabaseError.open("数据库已关闭") }
@@ -166,12 +166,12 @@ final class Database: @unchecked Sendable {
     }
 
     /// 执行一条带参数的语句（不关心结果集）。
-    func run(_ sql: String, _ binds: [SQLValue] = []) throws {
+    public func run(_ sql: String, _ binds: [SQLValue] = []) throws {
         _ = try query(sql, binds)
     }
 
     /// 查询并返回全部行。
-    func query(_ sql: String, _ binds: [SQLValue] = []) throws -> [Row] {
+    public func query(_ sql: String, _ binds: [SQLValue] = []) throws -> [Row] {
         lock.lock()
         defer { lock.unlock() }
         guard let handle = handle else { throw DatabaseError.open("数据库已关闭") }
@@ -241,7 +241,7 @@ final class Database: @unchecked Sendable {
 
     /// 支持嵌套（内层用 SAVEPOINT）。整体失败回滚。
     @discardableResult
-    func transaction<T>(_ body: () throws -> T) throws -> T {
+    public func transaction<T>(_ body: () throws -> T) throws -> T {
         lock.lock()
         defer { lock.unlock() }
 
@@ -278,37 +278,37 @@ final class Database: @unchecked Sendable {
 
     // MARK: 诊断
 
-    var userVersion: Int {
+    public var userVersion: Int {
         (try? query("PRAGMA user_version;").first?.int("user_version")) ?? 0
     }
 
-    func setUserVersion(_ version: Int) {
+    public func setUserVersion(_ version: Int) {
         try? execute("PRAGMA user_version = \(version);")
     }
 
     /// `page_count × page_size`
-    func sizeInBytes() -> Int {
+    public func sizeInBytes() -> Int {
         let pageCount = (try? query("PRAGMA page_count;").first?.int("page_count")) ?? 0
         let pageSize = (try? query("PRAGMA page_size;").first?.int("page_size")) ?? 0
         return pageCount * pageSize
     }
 
-    func freelistCount() -> Int {
+    public func freelistCount() -> Int {
         (try? query("PRAGMA freelist_count;").first?.int("freelist_count")) ?? 0
     }
 
-    func quickCheck() -> Bool {
+    public func quickCheck() -> Bool {
         guard let rows = try? query("PRAGMA quick_check;") else { return false }
         guard let first = rows.first else { return false }
         return first.string("quick_check") == "ok"
     }
 
-    func incrementalVacuum() {
+    public func incrementalVacuum() {
         try? execute("PRAGMA incremental_vacuum;")
     }
 
     /// `VACUUM INTO`（SQLite 3.27+）。目标文件必须不存在。
-    func vacuumInto(path: String) throws {
+    public func vacuumInto(path: String) throws {
         try execute("VACUUM INTO '\(path.replacingOccurrences(of: "'", with: "''"))';")
     }
 }

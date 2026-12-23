@@ -3,12 +3,14 @@ import Foundation
 // MARK: - 内置任务（P0 饮水 + P1 护眼 / 起身）
 
 /// P0：饮水任务。
-final class WaterTask: WellnessTask {
+public final class WaterTask: WellnessTask {
 
-    let id: TaskID = TaskIDs.water
-    let displayName: String = "饮水"
+    public init() {}
 
-    func checkpoints(for day: LocalDate,
+    public let id: TaskID = TaskIDs.water
+    public let displayName: String = "饮水"
+
+    public func checkpoints(for day: LocalDate,
                      schedule: WorkSchedule,
                      settings: AppSettings,
                      calendar: Calendar) -> [Checkpoint] {
@@ -21,11 +23,11 @@ final class WaterTask: WellnessTask {
         )
     }
 
-    func policy(for checkpoint: Checkpoint, context: TaskContext) -> CheckpointPolicy {
+    public func policy(for checkpoint: Checkpoint, context: TaskContext) -> CheckpointPolicy {
         .water
     }
 
-    func copy(for checkpoint: Checkpoint, context: TaskContext) -> NotificationCopy {
+    public func copy(for checkpoint: Checkpoint, context: TaskContext) -> NotificationCopy {
         WaterCopy.make(
             kind: checkpoint.kind,
             expectedMl: context.expectedMl,
@@ -36,7 +38,7 @@ final class WaterTask: WellnessTask {
         )
     }
 
-    func snapshot(context: TaskContext) -> TaskSnapshot? {
+    public func snapshot(context: TaskContext) -> TaskSnapshot? {
         let goal = context.settings.goal.dailyGoalMl
         let percent = goal > 0 ? Int((Double(context.drankMl) / Double(goal) * 100).rounded()) : 0
         return TaskSnapshot(
@@ -50,12 +52,14 @@ final class WaterTask: WellnessTask {
 }
 
 /// P1-06：护眼任务（默认关闭）。验证「新增任务不修改 Coordinator / Engine / reducer」。
-final class EyeRestTask: WellnessTask {
+public final class EyeRestTask: WellnessTask {
 
-    let id: TaskID = TaskIDs.eyeRest
-    let displayName: String = "护眼"
+    public init() {}
 
-    func checkpoints(for day: LocalDate,
+    public let id: TaskID = TaskIDs.eyeRest
+    public let displayName: String = "护眼"
+
+    public func checkpoints(for day: LocalDate,
                      schedule: WorkSchedule,
                      settings: AppSettings,
                      calendar: Calendar) -> [Checkpoint] {
@@ -69,11 +73,11 @@ final class EyeRestTask: WellnessTask {
         )
     }
 
-    func policy(for checkpoint: Checkpoint, context: TaskContext) -> CheckpointPolicy {
+    public func policy(for checkpoint: Checkpoint, context: TaskContext) -> CheckpointPolicy {
         .eyeRest
     }
 
-    func copy(for checkpoint: Checkpoint, context: TaskContext) -> NotificationCopy {
+    public func copy(for checkpoint: Checkpoint, context: TaskContext) -> NotificationCopy {
         let seconds = context.settings.reminder.eyeRestDurationSeconds
         return NotificationCopy(
             title: "看看远处",
@@ -81,18 +85,20 @@ final class EyeRestTask: WellnessTask {
         )
     }
 
-    func snapshot(context: TaskContext) -> TaskSnapshot? {
+    public func snapshot(context: TaskContext) -> TaskSnapshot? {
         nil
     }
 }
 
 /// P1-06：起身任务（默认关闭）。
-final class StandUpTask: WellnessTask {
+public final class StandUpTask: WellnessTask {
 
-    let id: TaskID = TaskIDs.standUp
-    let displayName: String = "起身"
+    public init() {}
 
-    func checkpoints(for day: LocalDate,
+    public let id: TaskID = TaskIDs.standUp
+    public let displayName: String = "起身"
+
+    public func checkpoints(for day: LocalDate,
                      schedule: WorkSchedule,
                      settings: AppSettings,
                      calendar: Calendar) -> [Checkpoint] {
@@ -106,11 +112,11 @@ final class StandUpTask: WellnessTask {
         )
     }
 
-    func policy(for checkpoint: Checkpoint, context: TaskContext) -> CheckpointPolicy {
+    public func policy(for checkpoint: Checkpoint, context: TaskContext) -> CheckpointPolicy {
         .standUp
     }
 
-    func copy(for checkpoint: Checkpoint, context: TaskContext) -> NotificationCopy {
+    public func copy(for checkpoint: Checkpoint, context: TaskContext) -> NotificationCopy {
         let seconds = context.settings.reminder.standUpDurationSeconds
         return NotificationCopy(
             title: "起来走两步",
@@ -118,7 +124,7 @@ final class StandUpTask: WellnessTask {
         )
     }
 
-    func snapshot(context: TaskContext) -> TaskSnapshot? {
+    public func snapshot(context: TaskContext) -> TaskSnapshot? {
         nil
     }
 }

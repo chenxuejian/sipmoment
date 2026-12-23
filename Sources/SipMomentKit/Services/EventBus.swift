@@ -1,6 +1,6 @@
 import Foundation
 
-enum AppEvent: Sendable {
+public enum AppEvent: Sendable {
     case reminder(ReminderEvent)
     case intakeChanged
     case settingsChanged
@@ -8,12 +8,14 @@ enum AppEvent: Sendable {
 }
 
 /// 事件总线（AsyncStream 多订阅者）。所有系统监视器往总线发事件，只有 `ReminderEngine` 消费 `.reminder`。
-final class EventBus: @unchecked Sendable {
+public final class EventBus: @unchecked Sendable {
 
     private var continuations: [UUID: AsyncStream<AppEvent>.Continuation] = [:]
     private let lock = NSLock()
 
-    func stream() -> AsyncStream<AppEvent> {
+    public init() {}
+
+    public func stream() -> AsyncStream<AppEvent> {
         let id = UUID()
         return AsyncStream { continuation in
             lock.lock()
@@ -28,7 +30,7 @@ final class EventBus: @unchecked Sendable {
         }
     }
 
-    func publish(_ event: AppEvent) {
+    public func publish(_ event: AppEvent) {
         lock.lock()
         let targets = Array(continuations.values)
         lock.unlock()

@@ -4,15 +4,15 @@ import AppKit
 /// 提示音：优先用系统音（`NSSound(named:)`），失败静默。
 /// 不打包任何二进制音频素材。
 @MainActor
-final class SoundPlayer {
+public final class SoundPlayer {
 
-    enum Choice: String, CaseIterable {
+    public enum Choice: String, CaseIterable {
         case none = "none"
         case glass = "Glass"
         case bottle = "Bottle"
         case ping = "Ping"
 
-        var displayName: String {
+        public var displayName: String {
             switch self {
             case .none: return "无"
             case .glass: return "玻璃"
@@ -21,7 +21,7 @@ final class SoundPlayer {
             }
         }
 
-        static func from(name: String) -> Choice {
+        public static func from(name: String) -> Choice {
             switch name {
             case "none": return .none
             case "Glass": return .glass
@@ -32,7 +32,9 @@ final class SoundPlayer {
         }
     }
 
-    func play(named name: String) {
+    public init() {}
+
+    public func play(named name: String) {
         let choice = Choice.from(name: name)
         guard choice != .none else { return }
         guard let sound = NSSound(named: NSSound.Name(choice.rawValue)) else { return }

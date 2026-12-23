@@ -1,27 +1,27 @@
 import Foundation
 
 /// 每日 `VACUUM INTO` 快照，保留最近 3 份。本地、无网络。
-final class BackupService {
+public final class BackupService {
 
-    static let keepCount = 3
+    public static let keepCount = 3
 
     private let database: Database
     private let paths: AppPaths
     private let calendar: Calendar
 
-    init(database: Database, paths: AppPaths, calendar: Calendar) {
+    public init(database: Database, paths: AppPaths, calendar: Calendar) {
         self.database = database
         self.paths = paths
         self.calendar = calendar
     }
 
-    func backupURL(for date: LocalDate) -> URL {
+    public func backupURL(for date: LocalDate) -> URL {
         paths.backupsDirectory.appendingPathComponent("sipmoment-\(date.iso.replacingOccurrences(of: "-", with: "")).sqlite")
     }
 
     /// 当天还没备份过才做。
     @discardableResult
-    func backupIfNeeded(today: LocalDate) -> URL? {
+    public func backupIfNeeded(today: LocalDate) -> URL? {
         let url = backupURL(for: today)
         if FileManager.default.fileExists(atPath: url.path) { return nil }
         do {
@@ -36,7 +36,7 @@ final class BackupService {
         }
     }
 
-    func listBackups() -> [URL] {
+    public func listBackups() -> [URL] {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: paths.backupsDirectory,
                                                       includingPropertiesForKeys: [.contentModificationDateKey],
@@ -46,7 +46,7 @@ final class BackupService {
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
-    func prune(keep: Int) {
+    public func prune(keep: Int) {
         let items = listBackups()
         guard items.count > keep else { return }
         for url in items.dropFirst(keep) {
@@ -54,17 +54,17 @@ final class BackupService {
         }
     }
 
-    func latestBackup() -> URL? {
+    public func latestBackup() -> URL? {
         listBackups().first
     }
 
-    var latestBackupDate: Date? {
+    public var latestBackupDate: Date? {
         guard let url = latestBackup() else { return nil }
         return (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
     /// 把最新备份反拷回数据库路径（损坏恢复用，调用前需保证数据库已关闭）。
-    static func restoreLatestBackup(paths: AppPaths) -> Bool {
+    public static func restoreLatestBackup(paths: AppPaths) -> Bool {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: paths.backupsDirectory,
                                                       includingPropertiesForKeys: nil,

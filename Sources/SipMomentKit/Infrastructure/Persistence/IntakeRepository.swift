@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - 协议
 
-protocol IntakeRepository: AnyObject {
+public protocol IntakeRepository: AnyObject {
     func append(_ entry: IntakeEntry) throws
     func entries(on date: LocalDate) throws -> [IntakeEntry]
     func todayTotal(on date: LocalDate) throws -> Int
@@ -18,11 +18,11 @@ protocol IntakeRepository: AnyObject {
 
 // MARK: - SQLite 实现
 
-final class SQLiteIntakeRepository: IntakeRepository {
+public final class SQLiteIntakeRepository: IntakeRepository {
 
     private let db: Database
 
-    init(database: Database) {
+    public init(database: Database) {
         self.db = database
     }
 
@@ -31,7 +31,7 @@ final class SQLiteIntakeRepository: IntakeRepository {
     deleted_at_utc, beverage_type, hydration_factor, external_id
     """
 
-    func append(_ entry: IntakeEntry) throws {
+    public func append(_ entry: IntakeEntry) throws {
         try db.run("""
         INSERT INTO intake_entries (\(Self.columns))
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
@@ -50,7 +50,7 @@ final class SQLiteIntakeRepository: IntakeRepository {
         ])
     }
 
-    func entries(on date: LocalDate) throws -> [IntakeEntry] {
+    public func entries(on date: LocalDate) throws -> [IntakeEntry] {
         let rows = try db.query("""
         SELECT \(Self.columns) FROM intake_entries
         WHERE local_date = ? AND deleted_at_utc IS NULL
@@ -59,7 +59,7 @@ final class SQLiteIntakeRepository: IntakeRepository {
         return rows.compactMap(Self.mapRow)
     }
 
-    func todayTotal(on date: LocalDate) throws -> Int {
+    public func todayTotal(on date: LocalDate) throws -> Int {
         let rows = try db.query("""
         SELECT COALESCE(SUM(amount_ml), 0) AS total FROM intake_entries
         WHERE local_date = ? AND deleted_at_utc IS NULL;
@@ -67,7 +67,7 @@ final class SQLiteIntakeRepository: IntakeRepository {
         return rows.first?.int("total") ?? 0
     }
 
-    func lastEntry(on date: LocalDate) throws -> IntakeEntry? {
+    public func lastEntry(on date: LocalDate) throws -> IntakeEntry? {
         let rows = try db.query("""
         SELECT \(Self.columns) FROM intake_entries
         WHERE local_date = ? AND deleted_at_utc IS NULL
@@ -76,19 +76,19 @@ final class SQLiteIntakeRepository: IntakeRepository {
         return rows.compactMap(Self.mapRow).first
     }
 
-    func softDelete(id: String, at: Date) throws {
+    public func softDelete(id: String, at: Date) throws {
         try db.run("""
         UPDATE intake_entries SET deleted_at_utc = ?, updated_at_utc = ?
         WHERE id = ? AND deleted_at_utc IS NULL;
         """, [.text(ISODate.string(from: at)), .text(ISODate.string(from: at)), .text(id)])
     }
 
-    func exists(id: String) throws -> Bool {
+    public func exists(id: String) throws -> Bool {
         let rows = try db.query("SELECT 1 AS hit FROM intake_entries WHERE id = ? LIMIT 1;", [.text(id)])
         return !rows.isEmpty
     }
 
-    func allEntries(from: LocalDate?, to: LocalDate?) throws -> [IntakeEntry] {
+    public func allEntries(from: LocalDate?, to: LocalDate?) throws -> [IntakeEntry] {
         var sql = "SELECT \(Self.columns) FROM intake_entries WHERE 1 = 1"
         var binds: [SQLValue] = []
         if let from = from {
@@ -103,23 +103,23 @@ final class SQLiteIntakeRepository: IntakeRepository {
         return try db.query(sql, binds).compactMap(Self.mapRow)
     }
 
-    func count() throws -> Int {
+    public func count() throws -> Int {
         try db.query("SELECT COUNT(*) AS c FROM intake_entries WHERE deleted_at_utc IS NULL;")
             .first?.int("c") ?? 0
     }
 
-    func deleteAll() throws {
+    public func deleteAll() throws {
         try db.run("DELETE FROM intake_entries;")
     }
 
-    func deleteEntries(olderThan date: LocalDate) throws -> Int {
+    public func deleteEntries(olderThan date: LocalDate) throws -> Int {
         let before = try db.query("SELECT COUNT(*) AS c FROM intake_entries WHERE local_date < ?;", [.text(date.iso)])
             .first?.int("c") ?? 0
         try db.run("DELETE FROM intake_entries WHERE local_date < ?;", [.text(date.iso)])
         return before
     }
 
-    func distinctDates() throws -> [LocalDate] {
+    public func distinctDates() throws -> [LocalDate] {
         try db.query("SELECT DISTINCT local_date FROM intake_entries ORDER BY local_date ASC;")
             .compactMap { $0.string("local_date") }
             .compactMap { LocalDate(iso: $0) }

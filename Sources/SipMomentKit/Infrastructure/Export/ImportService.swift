@@ -2,15 +2,17 @@ import Foundation
 
 // MARK: - 导入报告
 
-struct ImportReport: Equatable, Sendable {
-    var addedEntries: Int = 0
-    var skippedExisting: Int = 0
-    var skippedDays: Int = 0
-    var invalidEntries: Int = 0
-    var timeZoneMismatch: Int = 0
-    var affectedDates: [LocalDate] = []
+public struct ImportReport: Equatable, Sendable {
+    public var addedEntries: Int = 0
+    public var skippedExisting: Int = 0
+    public var skippedDays: Int = 0
+    public var invalidEntries: Int = 0
+    public var timeZoneMismatch: Int = 0
+    public var affectedDates: [LocalDate] = []
 
-    var summaryText: String {
+    public init() {}
+
+    public var summaryText: String {
         var parts: [String] = []
         parts.append("新增 \(addedEntries) 条")
         parts.append("跳过已存在 \(skippedExisting) 条")
@@ -24,7 +26,7 @@ struct ImportReport: Equatable, Sendable {
 // MARK: - ImportService
 
 /// 按日期合并、只补缺失、不覆盖已有记录；幂等由 `id` 保证。
-final class ImportService {
+public final class ImportService {
 
     private let database: Database
     private let intake: IntakeRepository
@@ -33,7 +35,7 @@ final class ImportService {
     private let settingsStore: SettingsStore
     private let calendar: Calendar
 
-    init(database: Database,
+    public init(database: Database,
          intake: IntakeRepository,
          summaries: DaySummaryRepository,
          events: ReminderEventRepository,
@@ -49,12 +51,12 @@ final class ImportService {
 
     // MARK: 入口
 
-    func importFile(at url: URL) throws -> ImportReport {
+    public func importFile(at url: URL) throws -> ImportReport {
         let data = try Data(contentsOf: url)
         return try importData(data)
     }
 
-    func importData(_ data: Data) throws -> ImportReport {
+    public func importData(_ data: Data) throws -> ImportReport {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
 
@@ -178,10 +180,10 @@ final class ImportService {
     }
 }
 
-enum ImportError: Error, LocalizedError {
+public enum ImportError: Error, LocalizedError {
     case malformed(String)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .malformed(let message): return message
         }

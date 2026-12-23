@@ -1,17 +1,17 @@
 import Foundation
 
 /// schema 迁移（v1 DDL 严格对齐架构 6.2）。
-enum Migrations {
+public enum Migrations {
 
-    static let currentVersion = 1
-    static let appVersion = "1.0.0"
+    public static let currentVersion = 1
+    public static let appVersion = "1.0.0"
 
     /// 版本 → 语句数组，按版本升序执行，整体包在一个事务里。
-    static let all: [(version: Int, statements: [String])] = [
+    public static let all: [(version: Int, statements: [String])] = [
         (1, v1Statements)
     ]
 
-    static func migrate(_ db: Database) throws {
+    public static func migrate(_ db: Database) throws {
         try db.execute("""
         CREATE TABLE IF NOT EXISTS schema_migrations (
           version      INTEGER PRIMARY KEY,
@@ -38,7 +38,7 @@ enum Migrations {
 
     // MARK: - v1
 
-    static let v1Statements: [String] = [
+    public static let v1Statements: [String] = [
         """
         CREATE TABLE IF NOT EXISTS intake_entries (
           id               TEXT PRIMARY KEY,
@@ -119,13 +119,17 @@ enum Migrations {
 // MARK: - 路径
 
 /// 非沙盒标准路径：`~/Library/Application Support/SipMoment/`
-struct AppPaths {
-    let baseDirectory: URL
+public struct AppPaths {
+    public let baseDirectory: URL
 
-    var databaseURL: URL { baseDirectory.appendingPathComponent("sipmoment.sqlite") }
-    var backupsDirectory: URL { baseDirectory.appendingPathComponent("Backups", isDirectory: true) }
+    public init(baseDirectory: URL) {
+        self.baseDirectory = baseDirectory
+    }
 
-    static func standard() -> AppPaths {
+    public var databaseURL: URL { baseDirectory.appendingPathComponent("sipmoment.sqlite") }
+    public var backupsDirectory: URL { baseDirectory.appendingPathComponent("Backups", isDirectory: true) }
+
+    public static func standard() -> AppPaths {
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
@@ -133,7 +137,7 @@ struct AppPaths {
     }
 
     /// 建目录并设权限 0700。
-    func prepare() throws {
+    public func prepare() throws {
         let fm = FileManager.default
         try fm.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: baseDirectory.path)

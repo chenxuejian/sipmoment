@@ -3,40 +3,40 @@ import Combine
 
 // MARK: - 进度快照
 
-struct TaskProgressLine: Equatable, Sendable {
-    let taskID: TaskID
-    let displayName: String
-    let done: Int
-    let total: Int
+public struct TaskProgressLine: Equatable, Sendable {
+    public let taskID: TaskID
+    public let displayName: String
+    public let done: Int
+    public let total: Int
 }
 
 /// 今日进度的完整快照（UI 数据源）。所有数字都来自同一份纯函数。
-struct ProgressSnapshot: Equatable, Sendable {
-    var localDate: LocalDate
-    var goalMl: Int
-    var drankMl: Int
-    var expectedMl: Int
-    var shortfallMl: Int
-    var percent: Int
-    var achievement: Double
-    var isGoalReached: Bool
-    var overMl: Int
-    var nextCheckpoint: Checkpoint?
-    var minutesToNextCheckpoint: Int?
-    var minutesToEndOfWorkday: Int?
-    var isPaused: Bool
-    var pauseUntil: Date?
-    var entries: [IntakeEntry]
-    var stats: CheckpointStats
-    var strictModeEnabled: Bool
-    var strictDegraded: Bool
-    var taskLines: [TaskProgressLine]
-    var badgeMessage: String?
-    var undoAvailable: Bool
-    var checkpointsTotal: Int
-    var now: Date
+public struct ProgressSnapshot: Equatable, Sendable {
+    public var localDate: LocalDate
+    public var goalMl: Int
+    public var drankMl: Int
+    public var expectedMl: Int
+    public var shortfallMl: Int
+    public var percent: Int
+    public var achievement: Double
+    public var isGoalReached: Bool
+    public var overMl: Int
+    public var nextCheckpoint: Checkpoint?
+    public var minutesToNextCheckpoint: Int?
+    public var minutesToEndOfWorkday: Int?
+    public var isPaused: Bool
+    public var pauseUntil: Date?
+    public var entries: [IntakeEntry]
+    public var stats: CheckpointStats
+    public var strictModeEnabled: Bool
+    public var strictDegraded: Bool
+    public var taskLines: [TaskProgressLine]
+    public var badgeMessage: String?
+    public var undoAvailable: Bool
+    public var checkpointsTotal: Int
+    public var now: Date
 
-    static func empty(day: LocalDate) -> ProgressSnapshot {
+    public static func empty(day: LocalDate) -> ProgressSnapshot {
         ProgressSnapshot(
             localDate: day,
             goalMl: 2000,
@@ -70,10 +70,10 @@ struct ProgressSnapshot: Equatable, Sendable {
 /// 今日进度聚合（纯计算 + Repository 读）。UI 只读它的 `snapshot`。
 /// 注意：@Published 宏在 Command Line Tools 中不可用，改用手动 Combine 发布。
 @MainActor
-final class ProgressService: ObservableObject {
+public final class ProgressService: ObservableObject {
 
     private let _snapshotSubject = PassthroughSubject<ProgressSnapshot, Never>()
-    var snapshot: ProgressSnapshot {
+    public var snapshot: ProgressSnapshot {
         didSet { _snapshotSubject.send(snapshot) }
     }
 
@@ -87,9 +87,9 @@ final class ProgressService: ObservableObject {
     private let tasks: [any WellnessTask]
 
     /// 由容器注入：当前角标提示（降级通道用）
-    var badgeMessageProvider: (() -> String?)?
+    public var badgeMessageProvider: (() -> String?)?
 
-    init(intake: IntakeRepository,
+    public init(intake: IntakeRepository,
          summaries: DaySummaryRepository,
          events: ReminderEventRepository,
          settingsStore: SettingsStore,
@@ -110,7 +110,7 @@ final class ProgressService: ObservableObject {
 
     // MARK: 刷新
 
-    func refresh() {
+    public func refresh() {
         let settings = settingsStore.settings
         let now = clock.now
         let today = LocalDate(date: now, calendar: calendar)
@@ -174,7 +174,7 @@ final class ProgressService: ObservableObject {
 
     // MARK: 菜单栏快照
 
-    func menuBarSnapshot(badgeCount: Int) -> MenuBarSnapshot {
+    public func menuBarSnapshot(badgeCount: Int) -> MenuBarSnapshot {
         let s = snapshot
         let progress = s.goalMl > 0 ? min(1.0, Double(s.drankMl) / Double(s.goalMl)) : 0
         var label = "饮刻：已喝 \(s.drankMl) 毫升，目标 \(s.goalMl) 毫升"
@@ -198,7 +198,7 @@ final class ProgressService: ObservableObject {
     // MARK: 历史
 
     /// 最近 n 天（含今天），缺失的日期补零行。
-    func summaries(lastDays n: Int) -> [DaySummary] {
+    public func summaries(lastDays n: Int) -> [DaySummary] {
         let today = LocalDate(date: clock.now, calendar: calendar)
         let start = today.adding(days: -(n - 1), in: calendar)
         let existing = (try? summaries.summaries(from: start, to: today)) ?? []
@@ -221,7 +221,7 @@ final class ProgressService: ObservableObject {
     // MARK: 日汇总物化
 
     /// 重算并落库某日的 `day_summaries`（写入时算，读取时只做索引区间扫描）。
-    func recomputeSummary(for date: LocalDate) {
+    public func recomputeSummary(for date: LocalDate) {
         let settings = settingsStore.settings
         let goal = settings.goal.dailyGoalMl
         let entries = (try? intake.allEntries(from: date, to: date)) ?? []

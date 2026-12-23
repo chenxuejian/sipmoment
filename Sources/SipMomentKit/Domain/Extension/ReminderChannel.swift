@@ -1,33 +1,33 @@
 import Foundation
 
 /// 扩展点 2：提醒通道。
-struct ChannelCapabilities: OptionSet, Sendable {
-    let rawValue: Int
+public struct ChannelCapabilities: OptionSet, Sendable {
+    public let rawValue: Int
 
-    static let sound = ChannelCapabilities(rawValue: 1 << 0)
-    static let actions = ChannelCapabilities(rawValue: 1 << 1)
-    static let fullscreen = ChannelCapabilities(rawValue: 1 << 2)
-    static let nonActivating = ChannelCapabilities(rawValue: 1 << 3)
-    static let requiresAuthorization = ChannelCapabilities(rawValue: 1 << 4)
-    static let badge = ChannelCapabilities(rawValue: 1 << 5)
+    public static let sound = ChannelCapabilities(rawValue: 1 << 0)
+    public static let actions = ChannelCapabilities(rawValue: 1 << 1)
+    public static let fullscreen = ChannelCapabilities(rawValue: 1 << 2)
+    public static let nonActivating = ChannelCapabilities(rawValue: 1 << 3)
+    public static let requiresAuthorization = ChannelCapabilities(rawValue: 1 << 4)
+    public static let badge = ChannelCapabilities(rawValue: 1 << 5)
 
-    init(rawValue: Int) {
+    public init(rawValue: Int) {
         self.rawValue = rawValue
     }
 }
 
-enum ChannelAvailability: Equatable, Sendable {
+public enum ChannelAvailability: Equatable, Sendable {
     case available
     case needsAuthorization
     case unavailable(String)
 
-    var isAvailable: Bool {
+    public var isAvailable: Bool {
         if case .available = self { return true }
         return false
     }
 }
 
-enum DeliveryOutcome: Equatable, Sendable {
+public enum DeliveryOutcome: Equatable, Sendable {
     case presented(DeliveryID)
     case suppressed(String)
     case failed(String)

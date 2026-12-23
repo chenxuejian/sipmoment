@@ -92,21 +92,37 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **128 个用例 / 11 个测试套件全部通过**：
+当前 **303 个用例 / 25 个测试套件全部通过**：
 
-| 套件 | 用例数 |
-|------|--------|
-| ShortfallGate | 9 |
-| ExpectedIntakeCalculator | 15 |
-| SnoozePlanner | 5 |
-| ReminderState | 8 |
-| WorkSchedule | 9 |
-| LocalDate | 9 |
-| QuietPolicy | 12 |
-| SettingsValidator | 11 |
-| CheckpointGenerator | 14 |
-| MergePlanner | 14 |
-| ReminderStateMachine | 22 |
+| 套件 | 覆盖范围 | 用例数 |
+|------|----------|--------|
+| ShortfallGate | 缺口判定 | 9 |
+| ExpectedIntakeCalculator | 期望摄入计算 | 15 |
+| SnoozePlanner | 稍后提醒 | 5 |
+| ReminderState | 提醒状态 | 8 |
+| WorkSchedule | 工作时段 | 9 |
+| LocalDate | 本地日期 | 9 |
+| QuietPolicy | 勿扰策略 | 12 |
+| SettingsValidator | 设置校验 | 11 |
+| CheckpointGenerator | 检查点生成 | 14 |
+| MergePlanner | 合并规划 | 14 |
+| ReminderStateMachine | 提醒状态机 | 22 |
+| MinuteOfDay | 时刻值对象 | 10 |
+| IntakeEntry | 饮水记录 | 8 |
+| NotificationCopy | 通知文案 | 9 |
+| AppSettings | 应用设置 | 12 |
+| PolicyPipeline | 策略管线（Quiet/Gate） | 11 |
+| WellnessTask | 扩展任务（护眼/起身） | 11 |
+| Persistence | SQLite 持久化 / 迁移 / 设置存储 | 24 |
+| ExportImport | 导出、导入、备份 | 22 |
+| ProgressService | 进度服务 / 提醒状态存储 | 15 |
+| NotificationRequestBuilder | 通知载荷构建 / 动作 ID 往返 | 12 |
+| ChannelContracts | 通道能力 / 可用性 / WakeupKey / 提示音 | 12 |
+| EventBus | 异步事件总线 / 多订阅者广播 | 7 |
+| MenuBarBadgeChannel | 菜单栏角标降级通道 | 9 |
+| ChannelAvailability | 悬浮卡 / 全屏通道可用性与降级分支 | 13 |
+
+> 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
 ## 已知限制
 
@@ -160,7 +176,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 11 个套件（128 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 25 个套件（303 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json
 ├── scripts/                    # build-app.sh, assert-no-network.sh
 ├── Package.swift

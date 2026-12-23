@@ -2,24 +2,24 @@ import Foundation
 
 // MARK: - 日汇总（物化表行）
 
-struct DaySummary: Codable, Equatable, Sendable {
-    var localDate: LocalDate
+public struct DaySummary: Codable, Equatable, Sendable {
+    public var localDate: LocalDate
     /// 该日结束时生效的目标（快照口径，历史日不随目标修改重算 —— D5/Q9）
-    var goalMl: Int
-    var totalMl: Int
-    var entryCount: Int
-    var achievementRate: Double
-    var metGoal: Bool
-    var firstEntryAtUTC: Date?
-    var lastEntryAtUTC: Date?
-    var checkpointsTotal: Int
-    var checkpointsCompleted: Int
-    var checkpointsSkipped: Int
-    var checkpointsMissed: Int
-    var strictTriggered: Int
-    var computedAtUTC: Date
+    public var goalMl: Int
+    public var totalMl: Int
+    public var entryCount: Int
+    public var achievementRate: Double
+    public var metGoal: Bool
+    public var firstEntryAtUTC: Date?
+    public var lastEntryAtUTC: Date?
+    public var checkpointsTotal: Int
+    public var checkpointsCompleted: Int
+    public var checkpointsSkipped: Int
+    public var checkpointsMissed: Int
+    public var strictTriggered: Int
+    public var computedAtUTC: Date
 
-    init(localDate: LocalDate,
+    public init(localDate: LocalDate,
          goalMl: Int,
          totalMl: Int = 0,
          entryCount: Int = 0,
@@ -51,14 +51,14 @@ struct DaySummary: Codable, Equatable, Sendable {
 }
 
 /// 检查点统计（用于日汇总）。
-struct CheckpointStats: Equatable, Sendable {
-    var total: Int = 0
-    var completed: Int = 0
-    var skipped: Int = 0
-    var missed: Int = 0
-    var strictTriggered: Int = 0
+public struct CheckpointStats: Equatable, Sendable {
+    public var total: Int = 0
+    public var completed: Int = 0
+    public var skipped: Int = 0
+    public var missed: Int = 0
+    public var strictTriggered: Int = 0
 
-    init(total: Int = 0, completed: Int = 0, skipped: Int = 0, missed: Int = 0, strictTriggered: Int = 0) {
+    public init(total: Int = 0, completed: Int = 0, skipped: Int = 0, missed: Int = 0, strictTriggered: Int = 0) {
         self.total = total
         self.completed = completed
         self.skipped = skipped
@@ -68,8 +68,8 @@ struct CheckpointStats: Equatable, Sendable {
 }
 
 /// 纯函数：由当日记录 + 目标 + 检查点统计构造日汇总。
-enum DaySummaryBuilder {
-    static func build(date: LocalDate,
+public enum DaySummaryBuilder {
+    public static func build(date: LocalDate,
                       goalMl: Int,
                       entries: [IntakeEntry],
                       stats: CheckpointStats,
@@ -99,7 +99,7 @@ enum DaySummaryBuilder {
 
 // MARK: - Repository
 
-protocol DaySummaryRepository: AnyObject {
+public protocol DaySummaryRepository: AnyObject {
     func upsert(_ summary: DaySummary) throws
     func summary(on date: LocalDate) throws -> DaySummary?
     func summaries(from: LocalDate, to: LocalDate) throws -> [DaySummary]
@@ -108,15 +108,15 @@ protocol DaySummaryRepository: AnyObject {
     func count() throws -> Int
 }
 
-final class SQLiteDaySummaryRepository: DaySummaryRepository {
+public final class SQLiteDaySummaryRepository: DaySummaryRepository {
 
     private let db: Database
 
-    init(database: Database) {
+    public init(database: Database) {
         self.db = database
     }
 
-    func upsert(_ summary: DaySummary) throws {
+    public func upsert(_ summary: DaySummary) throws {
         try db.run("""
         INSERT INTO day_summaries (
           local_date, goal_ml, total_ml, entry_count, achievement_rate, met_goal,
@@ -155,27 +155,27 @@ final class SQLiteDaySummaryRepository: DaySummaryRepository {
         ])
     }
 
-    func summary(on date: LocalDate) throws -> DaySummary? {
+    public func summary(on date: LocalDate) throws -> DaySummary? {
         try db.query("SELECT * FROM day_summaries WHERE local_date = ?;", [.text(date.iso)])
             .compactMap(Self.mapRow).first
     }
 
-    func summaries(from: LocalDate, to: LocalDate) throws -> [DaySummary] {
+    public func summaries(from: LocalDate, to: LocalDate) throws -> [DaySummary] {
         try db.query("""
         SELECT * FROM day_summaries WHERE local_date >= ? AND local_date <= ?
         ORDER BY local_date ASC;
         """, [.text(from.iso), .text(to.iso)]).compactMap(Self.mapRow)
     }
 
-    func delete(on date: LocalDate) throws {
+    public func delete(on date: LocalDate) throws {
         try db.run("DELETE FROM day_summaries WHERE local_date = ?;", [.text(date.iso)])
     }
 
-    func deleteAll() throws {
+    public func deleteAll() throws {
         try db.run("DELETE FROM day_summaries;")
     }
 
-    func count() throws -> Int {
+    public func count() throws -> Int {
         try db.query("SELECT COUNT(*) AS c FROM day_summaries;").first?.int("c") ?? 0
     }
 

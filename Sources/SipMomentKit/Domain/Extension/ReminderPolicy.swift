@@ -1,24 +1,42 @@
 import Foundation
 
-enum PolicyDecision: Equatable, Sendable {
+public enum PolicyDecision: Equatable, Sendable {
     case proceed
     case suppress(MissReason)
 }
 
 /// 策略评估上下文。
-struct ReminderContext {
-    let now: Date
-    let schedule: WorkSchedule
-    let settings: AppSettings
-    let calendar: Calendar
-    let drankMl: Int
-    let quietContext: QuietContext
-    let strictEscalationsToday: Int
-    let isSnoozeResume: Bool
+public struct ReminderContext {
+    public let now: Date
+    public let schedule: WorkSchedule
+    public let settings: AppSettings
+    public let calendar: Calendar
+    public let drankMl: Int
+    public let quietContext: QuietContext
+    public let strictEscalationsToday: Int
+    public let isSnoozeResume: Bool
+
+    public init(now: Date,
+                schedule: WorkSchedule,
+                settings: AppSettings,
+                calendar: Calendar,
+                drankMl: Int,
+                quietContext: QuietContext,
+                strictEscalationsToday: Int,
+                isSnoozeResume: Bool) {
+        self.now = now
+        self.schedule = schedule
+        self.settings = settings
+        self.calendar = calendar
+        self.drankMl = drankMl
+        self.quietContext = quietContext
+        self.strictEscalationsToday = strictEscalationsToday
+        self.isSnoozeResume = isSnoozeResume
+    }
 }
 
 /// 扩展点 4：策略管道阶段。
-protocol ReminderPolicy: AnyObject {
+public protocol ReminderPolicy: AnyObject {
     func evaluate(_ checkpoint: Checkpoint, context: ReminderContext) -> PolicyDecision
 }
 
@@ -27,14 +45,14 @@ protocol ReminderPolicy: AnyObject {
 /// 说明：运行期真正的判定路径在 `ReminderStateMachine.reduce`（它直接调用
 /// `QuietPolicy` 与 `ShortfallGate`，避免两处逻辑漂移）。本管道用于诊断页展示
 /// 「现在会不会提醒」以及未来接入新策略阶段；两个阶段都直接委托给同一份纯函数。
-final class PolicyPipeline: ReminderPolicy {
-    let stages: [ReminderPolicy]
+public final class PolicyPipeline: ReminderPolicy {
+    public let stages: [ReminderPolicy]
 
-    init(stages: [ReminderPolicy]) {
+    public init(stages: [ReminderPolicy]) {
         self.stages = stages
     }
 
-    func evaluate(_ checkpoint: Checkpoint, context: ReminderContext) -> PolicyDecision {
+    public func evaluate(_ checkpoint: Checkpoint, context: ReminderContext) -> PolicyDecision {
         for stage in stages {
             let decision = stage.evaluate(checkpoint, context: context)
             if decision != .proceed { return decision }
@@ -44,14 +62,14 @@ final class PolicyPipeline: ReminderPolicy {
 }
 
 /// 阶段 1：静默链
-final class QuietStage: ReminderPolicy {
+public final class QuietStage: ReminderPolicy {
     private let policy: QuietPolicy
 
-    init(rules: [any QuietRule]) {
+    public init(rules: [any QuietRule]) {
         self.policy = QuietPolicy(rules: rules)
     }
 
-    func evaluate(_ checkpoint: Checkpoint, context: ReminderContext) -> PolicyDecision {
+    public func evaluate(_ checkpoint: Checkpoint, context: ReminderContext) -> PolicyDecision {
         var quiet = context.quietContext
         quiet.taskID = checkpoint.taskID
         quiet.checkpointMinute = checkpoint.minuteOfDay(in: context.calendar)
@@ -63,14 +81,14 @@ final class QuietStage: ReminderPolicy {
 }
 
 /// 阶段 2：进度门控
-final class GateStage: ReminderPolicy {
+public final class GateStage: ReminderPolicy {
     private let requiresGate: Bool
 
-    init(requiresGate: Bool = true) {
+    public init(requiresGate: Bool = true) {
         self.requiresGate = requiresGate
     }
 
-    func evaluate(_ checkpoint: Checkpoint, context: ReminderContext) -> PolicyDecision {
+    public func evaluate(_ checkpoint: Checkpoint, context: ReminderContext) -> PolicyDecision {
         guard requiresGate else { return .proceed }
         let goal = context.settings.goal.dailyGoalMl
         let expected = ExpectedIntakeCalculator.expected(

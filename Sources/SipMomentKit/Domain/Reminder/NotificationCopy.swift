@@ -14,9 +14,9 @@ public struct NotificationCopy: Equatable, Sendable {
 }
 
 /// 饮水任务的文案模板（纯函数）。
-enum WaterCopy {
+public enum WaterCopy {
 
-    static func make(kind: Checkpoint.Kind,
+    public static func make(kind: Checkpoint.Kind,
                      expectedMl: Int,
                      drankMl: Int,
                      shortfallMl: Int,
@@ -52,7 +52,7 @@ enum WaterCopy {
     }
 
     /// 下班总结（P1-05 可选）
-    static func closingSummary(entryCount: Int, totalMl: Int, goalMl: Int) -> NotificationCopy {
+    public static func closingSummary(entryCount: Int, totalMl: Int, goalMl: Int) -> NotificationCopy {
         let rate = goalMl > 0 ? Int((Double(totalMl) / Double(goalMl) * 100).rounded()) : 0
         return NotificationCopy(
             title: "今天收工",
@@ -61,7 +61,7 @@ enum WaterCopy {
     }
 
     /// 达标文案（P1-05）
-    static func goalReached(drankMl: Int, goalMl: Int) -> NotificationCopy {
+    public static func goalReached(drankMl: Int, goalMl: Int) -> NotificationCopy {
         let over = max(0, drankMl - goalMl)
         return NotificationCopy(
             title: "今日达标",

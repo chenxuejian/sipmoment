@@ -1,7 +1,7 @@
 import Foundation
 
 /// 分组 JSON 持久化（`settings` 表）。写入前必须过 `SettingsValidator`。
-final class SettingsStore {
+public final class SettingsStore {
 
     private let db: Database
     private var cached: AppSettings
@@ -16,22 +16,22 @@ final class SettingsStore {
         case pause
     }
 
-    init(database: Database) {
+    public init(database: Database) {
         self.db = database
         self.cached = SettingsStore.load(from: database)
     }
 
     // MARK: 读
 
-    var settings: AppSettings { cached }
+    public var settings: AppSettings { cached }
 
-    func current() -> AppSettings { cached }
+    public func current() -> AppSettings { cached }
 
     // MARK: 写
 
     /// 校验失败时抛错且不落库。
     @discardableResult
-    func update(_ newSettings: AppSettings) throws -> AppSettings {
+    public func update(_ newSettings: AppSettings) throws -> AppSettings {
         let errors = SettingsValidator.validate(newSettings)
         guard errors.isEmpty else {
             throw SettingsError.invalid(errors)
@@ -43,7 +43,7 @@ final class SettingsStore {
     }
 
     /// 内部使用：跳过校验（例如只更新暂停时间戳）。
-    func updateUnvalidated(_ transform: (inout AppSettings) -> Void) throws {
+    public func updateUnvalidated(_ transform: (inout AppSettings) -> Void) throws {
         var copy = cached
         transform(&copy)
         try persist(copy)
@@ -125,10 +125,10 @@ final class SettingsStore {
     }
 }
 
-enum SettingsError: Error, LocalizedError {
+public enum SettingsError: Error, LocalizedError {
     case invalid([SettingsField: String])
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .invalid(let errors):
             let first = errors.sorted { $0.key.rawValue < $1.key.rawValue }.first

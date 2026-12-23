@@ -1,6 +1,6 @@
 import Foundation
 
-protocol ReminderEventRepository: AnyObject {
+public protocol ReminderEventRepository: AnyObject {
     func append(_ record: EventRecord) throws
     func events(on date: LocalDate) throws -> [EventRecord]
     func recent(limit: Int) throws -> [EventRecord]
@@ -11,11 +11,11 @@ protocol ReminderEventRepository: AnyObject {
     func consecutiveLongPressSkips(on date: LocalDate) throws -> Int
 }
 
-final class SQLiteReminderEventRepository: ReminderEventRepository {
+public final class SQLiteReminderEventRepository: ReminderEventRepository {
 
     private let db: Database
 
-    init(database: Database) {
+    public init(database: Database) {
         self.db = database
     }
 
@@ -24,7 +24,7 @@ final class SQLiteReminderEventRepository: ReminderEventRepository {
     occurred_at_utc, expected_ml, drank_ml, shortfall_ml, snooze_count
     """
 
-    func append(_ record: EventRecord) throws {
+    public func append(_ record: EventRecord) throws {
         try db.run("""
         INSERT INTO reminder_events (\(Self.columns))
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
@@ -45,36 +45,36 @@ final class SQLiteReminderEventRepository: ReminderEventRepository {
         ])
     }
 
-    func events(on date: LocalDate) throws -> [EventRecord] {
+    public func events(on date: LocalDate) throws -> [EventRecord] {
         try db.query("""
         SELECT \(Self.columns) FROM reminder_events
         WHERE local_date = ? ORDER BY occurred_at_utc ASC, rowid ASC;
         """, [.text(date.iso)]).compactMap(Self.mapRow)
     }
 
-    func recent(limit: Int) throws -> [EventRecord] {
+    public func recent(limit: Int) throws -> [EventRecord] {
         try db.query("""
         SELECT \(Self.columns) FROM reminder_events
         ORDER BY occurred_at_utc DESC, rowid DESC LIMIT ?;
         """, [.int(max(1, limit))]).compactMap(Self.mapRow)
     }
 
-    func count() throws -> Int {
+    public func count() throws -> Int {
         try db.query("SELECT COUNT(*) AS c FROM reminder_events;").first?.int("c") ?? 0
     }
 
-    func deleteAll() throws {
+    public func deleteAll() throws {
         try db.run("DELETE FROM reminder_events;")
     }
 
-    func deleteEvents(olderThan date: LocalDate) throws -> Int {
+    public func deleteEvents(olderThan date: LocalDate) throws -> Int {
         let before = try db.query("SELECT COUNT(*) AS c FROM reminder_events WHERE local_date < ?;", [.text(date.iso)])
             .first?.int("c") ?? 0
         try db.run("DELETE FROM reminder_events WHERE local_date < ?;", [.text(date.iso)])
         return before
     }
 
-    func strictEscalationCount(on date: LocalDate) throws -> Int {
+    public func strictEscalationCount(on date: LocalDate) throws -> Int {
         try db.query("""
         SELECT COUNT(*) AS c FROM reminder_events
         WHERE local_date = ? AND kind = 'escalated';
@@ -83,7 +83,7 @@ final class SQLiteReminderEventRepository: ReminderEventRepository {
 
     /// 当日**连续的**「长按退出」次数（用于降级判断，B12）。
     /// 只看 skipped 事件序列，取头部连续为 longPressExit 的条数。
-    func consecutiveLongPressSkips(on date: LocalDate) throws -> Int {
+    public func consecutiveLongPressSkips(on date: LocalDate) throws -> Int {
         let rows = try db.query("""
         SELECT reason FROM reminder_events
         WHERE local_date = ? AND kind = 'skipped'

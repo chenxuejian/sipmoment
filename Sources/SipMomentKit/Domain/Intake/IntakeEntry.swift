@@ -1,6 +1,6 @@
 import Foundation
 
-enum EntrySource: String, Codable, Sendable, CaseIterable {
+public enum EntrySource: String, Codable, Sendable, CaseIterable {
     case quickAdd
     case custom
     case notificationAction
@@ -8,7 +8,7 @@ enum EntrySource: String, Codable, Sendable, CaseIterable {
     case importSource = "import"
     case widget
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .quickAdd: return "快捷记录"
         case .custom: return "自定义"
@@ -21,14 +21,14 @@ enum EntrySource: String, Codable, Sendable, CaseIterable {
 }
 
 /// P2-02 预留：P0 恒为 `.water`。
-enum BeverageType: String, Codable, Sendable, CaseIterable {
+public enum BeverageType: String, Codable, Sendable, CaseIterable {
     case water
     case tea
     case coffee
     case sugary
     case other
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .water: return "水"
         case .tea: return "茶"
@@ -40,22 +40,22 @@ enum BeverageType: String, Codable, Sendable, CaseIterable {
 }
 
 /// 一条饮水记录。
-struct IntakeEntry: Codable, Equatable, Sendable, Identifiable {
-    let id: String
-    let occurredAtUTC: Date
+public struct IntakeEntry: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let occurredAtUTC: Date
     /// 写入时确定的本地日历日，永不改写（时区变化也不重算）。
-    let localDate: LocalDate
-    let amountMl: Int
-    let source: EntrySource
-    let createdAtUTC: Date
+    public let localDate: LocalDate
+    public let amountMl: Int
+    public let source: EntrySource
+    public let createdAtUTC: Date
     /// 撤销 = 软删除（保证导入幂等：撤销过的 id 仍在库里，重导入不会复活）。
-    var deletedAtUTC: Date?
+    public var deletedAtUTC: Date?
     // ↓ P2 预留：P0 恒为默认值，不写 UI，但建表时就存在。
-    var beverageType: BeverageType = .water
-    var hydrationFactor: Double = 1.0
-    var externalID: String? = nil
+    public var beverageType: BeverageType = .water
+    public var hydrationFactor: Double = 1.0
+    public var externalID: String? = nil
 
-    init(id: String = UUID().uuidString.lowercased(),
+    public init(id: String = UUID().uuidString.lowercased(),
          occurredAtUTC: Date,
          localDate: LocalDate,
          amountMl: Int,
@@ -77,14 +77,14 @@ struct IntakeEntry: Codable, Equatable, Sendable, Identifiable {
         self.externalID = externalID
     }
 
-    var isDeleted: Bool { deletedAtUTC != nil }
+    public var isDeleted: Bool { deletedAtUTC != nil }
 
     /// 记录合法性：1...2000（P0-02 自定义输入范围）。
-    static func isValidAmount(_ ml: Int) -> Bool {
+    public static func isValidAmount(_ ml: Int) -> Bool {
         (1...2000).contains(ml)
     }
 
-    static func make(amountMl: Int, at date: Date, calendar: Calendar, source: EntrySource) -> IntakeEntry {
+    public static func make(amountMl: Int, at date: Date, calendar: Calendar, source: EntrySource) -> IntakeEntry {
         IntakeEntry(
             occurredAtUTC: date,
             localDate: LocalDate(date: date, calendar: calendar),
