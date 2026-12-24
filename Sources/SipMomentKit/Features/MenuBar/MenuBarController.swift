@@ -126,6 +126,7 @@ final class MenuBarController: NSObject {
         let settings = NSMenuItem(title: "设置...", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
+        menu.addItem(withTitle: "支持作者…", action: #selector(openDonateFromMenu), keyEquivalent: "").target = self
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "彻底退出", action: #selector(quitFromMenu), keyEquivalent: "")
         quit.target = self
@@ -142,6 +143,10 @@ final class MenuBarController: NSObject {
 
     @objc private func openSettingsFromMenu() {
         model?.openSettings()
+    }
+
+    @objc private func openDonateFromMenu() {
+        model?.openDonate()
     }
 
     @objc private func quitFromMenu() {

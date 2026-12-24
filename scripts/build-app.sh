@@ -47,6 +47,12 @@ if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
   cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
 
+# 打赏收款码（本地图片，不发起任何网络请求）
+if [ -d "$ROOT/Resources/donate" ]; then
+  mkdir -p "$APP/Contents/Resources/donate"
+  cp "$ROOT/Resources/donate/"*.jpg "$APP/Contents/Resources/donate/" 2>/dev/null || true
+fi
+
 # ad-hoc 签名（自用，无 Developer ID / 无公证）
 echo "==> codesign (ad-hoc)"
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || {

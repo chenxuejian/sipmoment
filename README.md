@@ -21,6 +21,7 @@
 - **历史记录**：7/30 天切换、达标天数/平均达标率/总饮水统计、柱状图与每日列表
 - **数据导出/导入**：JSON / CSV 格式，按日期合并，幂等
 - **三步引导**：工作时段 → 目标与杯量（可按体重推荐）→ 提醒风格与通知权限
+- **可选打赏**：收款码以本地图片展示（主面板底部小字 / 右键菜单 / 设置页通用），完全自愿，零网络请求
 
 ## 界面预览
 
@@ -195,6 +196,7 @@ SIPMOMENT_DEBUG_OPEN=popover    /Applications/SipMoment.app/Contents/MacOS/SipMo
 SIPMOMENT_DEBUG_OPEN=onboarding /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_OPEN=fullscreen /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_OPEN=floatingcard /Applications/SipMoment.app/Contents/MacOS/SipMoment
+SIPMOMENT_DEBUG_OPEN=donate      /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_TAB=0..5        # 配合 settings 选中指定 Tab（0 节奏/1 目标/2 提醒/3 健康提醒/4 数据/5 通用）
 SIPMOMENT_DEBUG_APPEARANCE=dark # 强制深色外观验证 Design Tokens（不改系统设置）
 SIPMOMENT_DEBUG_SKIP_ONBOARDING=1  # 跳过首次引导
@@ -206,8 +208,8 @@ SIPMOMENT_DATA_DIR=/tmp/xxx     # 覆盖数据目录，走查时隔离真实记�
 ### UI 走查
 
 ```bash
-bash scripts/ui-snapshot.sh          # 浅色：10 个界面启动存活检查 + 截屏
-bash scripts/ui-snapshot.sh --dark   # 深色：同上
+bash scripts/ui-snapshot.sh          # 浅色：11 个界面启动存活检查 + 截屏
+bash scripts/ui-snapshot.sh --dark   # 深色：同上（含打赏窗口）
 bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 ```
 
@@ -261,11 +263,12 @@ SipMoment/
 │   │   ├── History/            # HistoryView
 │   │   ├── Diagnostics/        # DiagnosticsView
 │   │   ├── Onboarding/         # OnboardingView
+│   │   ├── Donate/             # DonateWindowController（本地收款码打赏，零网络）
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
 ├── Tests/SipMomentTests/       # 轻量测试运行器 + 29 个套件（330 用例）
-├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json
+├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh
 ├── Package.swift
@@ -291,6 +294,14 @@ swift build --disable-sandbox
 - 遵循 Google Swift Style Guide
 - 所有函数有类型注解
 - 无 circular import
+
+## 支持作者
+
+如果饮刻对你有帮助，欢迎自愿扫码请作者喝杯咖啡（完全自愿，不影响任何功能）。应用内也有低调的入口：主面板底部「打赏」小字、菜单栏右键菜单「支持作者…」或设置页「通用 → 支持作者」，收款码随应用打包在本地展示，**不发起任何网络请求**。
+
+| 微信支付 | 支付宝 |
+| :---: | :---: |
+| ![微信收款码](docs/donate/wechat.jpg) | ![支付宝收款码](docs/donate/alipay.jpg) |
 
 ## 许可
 

@@ -645,6 +645,10 @@ final class SettingsView: NSViewController {
         model.resumeSilence()
     }
 
+    @objc func openDonateClicked() {
+        model.openDonate()
+    }
+
     @objc func saveClicked() {
         // 保存前显式执行校验器，保证 draft 合法（下拉天然合法，无解析错误）
         guard SettingsValidator.validate(draft).isEmpty else {

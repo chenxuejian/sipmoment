@@ -144,6 +144,7 @@ final class AppModel: ObservableObject {
     var onShowSettings: (() -> Void)?
     var onShowOnboarding: (() -> Void)?
     var onShowHistory: (() -> Void)?
+    var onShowDonate: (() -> Void)?
 
     private weak var container: AppContainer?
     /// 各提醒事项倒计时刷新定时器（1Hz，仅在值变化时向 UI 发送）。
@@ -641,6 +642,10 @@ final class AppModel: ObservableObject {
 
     func openOnboarding() {
         onShowOnboarding?()
+    }
+
+    func openDonate() {
+        onShowDonate?()
     }
 
     func openPrivacy() {

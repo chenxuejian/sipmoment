@@ -58,6 +58,7 @@ SCENARIOS=(
   "onboarding|onboarding||0"
   "fullscreen|fullscreen||1"
   "floatingcard|floatingcard||1"
+  "donate|donate||1"
 )
 
 run_scenario() {

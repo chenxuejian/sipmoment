@@ -353,9 +353,17 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         let exitButton = SipButton.make("收起到后台", style: .ghost, target: self, action: #selector(collapseToBackground))
         exitButton.toolTip = "收起到后台常驻运行；右键菜单栏图标可「彻底退出」"
 
+        // 低调打赏入口：浅灰小字，不抢视觉焦点
+        let donateButton = SipButton.make("打赏", style: .ghost, target: self, action: #selector(openDonate))
+        donateButton.font = SipTheme.Font.caption
+        donateButton.contentTintColor = SipTheme.Color.textTertiary
+        donateButton.toolTip = "如果觉得好用，欢迎请作者喝杯咖啡（完全自愿）"
+        donateButton.setAccessibilityLabel("支持作者")
+
         let footerRow = makeHorizontalStack(spacing: 8)
         footerRow.addArrangedSubview(settingsButton)
         footerRow.addArrangedSubview(makeSpacer())
+        footerRow.addArrangedSubview(donateButton)
         footerRow.addArrangedSubview(exitButton)
         rootStack.addArrangedSubview(footerRow)
         footerRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
@@ -948,6 +956,10 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         guard let raw = sender.representedObject as? String,
               let mode = AppearanceMode(rawValue: raw) else { return }
         model.setAppearanceMode(mode)
+    }
+
+    @objc private func openDonate() {
+        model.openDonate()
     }
 
     @objc private func openSettings() {

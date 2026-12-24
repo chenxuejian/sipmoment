@@ -528,6 +528,10 @@ extension SettingsView {
         actionRow.addArrangedSubview(makeButton("重新打开引导", action: #selector(openOnboardingClicked)))
         actionRow.addArrangedSubview(makeButton("复制诊断信息", action: #selector(copyDiagnosticsClicked)))
         actionRow.addArrangedSubview(makeButton("检查更新", action: #selector(openReleasePageClicked)))
+        let donateBtn = SipButton.make("支持作者", style: .ghost, target: self, action: #selector(openDonateClicked))
+        donateBtn.font = SipTheme.Font.caption
+        donateBtn.contentTintColor = SipTheme.Color.textTertiary
+        actionRow.addArrangedSubview(donateBtn)
 
         addGroupCard("通用", [
             formRow("", control: makeCheckbox(title: "显示 Dock 图标", kind: .showDockIcon)),

@@ -648,3 +648,22 @@
 
 ### 验证
 330 用例 / 29 套件全通过（新增 `AppearanceModeTests` 4 用例，并更新 `HealthReminderV2Tests` 的 12 类与 9 类 B/C 断言）；业务 UI 裸色值/裸字号 0；`assert-no-network.sh` ALL PASS；universal 包 7.8M；浅色/深色走查存活；专项截图核验：主页面明亮/暗黑主题按钮、设置页提肛运动行、通用页外观下拉、持久化 `appearanceMode=dark` 启动自动进入深色且按钮显示「暗黑」、菜单栏新图标清晰明亮。
+
+
+---
+
+## 15. 落地记录（v2.6）：低调打赏入口
+
+### 目标
+用户提供微信、支付宝收款码，要求在 App 与 GitHub README 中加入打赏功能，且**不放在显眼位置**；同时保持项目「零网络」承诺。
+
+### 设计
+- **纯本地展示，零支付 SDK、零联网**：收款码压缩至宽 720px JPG（`wechat.jpg` / `alipay.jpg`，各约 78–102KB）随包分发到 `Resources/donate/`；`scripts/build-app.sh` 将其复制到 `Contents/Resources/donate/`，`DonateWindowController` 用 `Bundle.main.resourceURL` 加载（开发调试回退源码目录 `Resources/donate`），不触发 `assert-no-network.sh` 任何告警。
+- **窗口规格**：`DonateWindowController`（560×520 固定尺寸，标题「支持饮刻」，Esc 关闭）；标题 + 副标题（「完全自愿，不影响任何功能」）+ 两张并排收款码卡片（`surfaceCard` + `Radius.md` + `separatorStrong` 描边，图片框 220×310 等比缩放）+ 底部浅灰说明「收款码为本地图片 · 零网络请求」；内容垂直居中，无多余留白。
+- **三处低调入口**：
+  1. 主面板底部页脚「打赏」（`caption` 字号、`textTertiary` 浅灰、ghost 样式，位于「设置」与「收起到后台」之间，不抢主操作）；
+  2. 菜单栏右键菜单「支持作者…」（置于「设置…」与「彻底退出」之间）；
+  3. 设置页「通用」Tab 操作行末尾浅灰小字「支持作者」。
+- **收起后台联动**：`collapseToBackground()` 同步关闭打赏窗口。
+- **README**：在末尾「支持作者」小节以并排表格嵌入 `docs/donate/wechat.jpg`、`docs/donate/alipay.jpg` 两张相对路径图片，位置靠后、不占据首屏。
+- 走查：`SIPMOMENT_DEBUG_OPEN=donate` 调试入口；`ui-snapshot.sh` 场景扩至 11 个（含 donate），浅色/深色均存活。

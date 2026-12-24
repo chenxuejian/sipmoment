@@ -47,6 +47,7 @@ final class AppContainer {
 
     var model: AppModel!
     private(set) var settingsWindowController: SettingsWindowController?
+    private var donateWindowController: DonateWindowController?
     private(set) var onboardingController: OnboardingWindowController?
     /// 由 AppDelegate 注入：真正退出程序（只有右键「彻底退出」/ 致命错误才调用）
     var onRequestTermination: (() -> Void)?
@@ -250,6 +251,7 @@ final class AppContainer {
                 guard let self = self else { return }
                 switch target {
                 case "settings": self.model.openSettings()
+                case "donate": self.model.openDonate()
                 case "popover": self.menuBarController.showPopover()
                 case "onboarding": self.model.openOnboarding()
                 case "fullscreen":
@@ -386,6 +388,13 @@ final class AppContainer {
             }
             self.settingsWindowController?.show()
         }
+        model.onShowDonate = { [weak self] in
+            guard let self = self else { return }
+            if self.donateWindowController == nil {
+                self.donateWindowController = DonateWindowController()
+            }
+            self.donateWindowController?.show()
+        }
         model.onShowOnboarding = { [weak self] in
             guard let self = self else { return }
             if self.onboardingController == nil {
@@ -490,6 +499,7 @@ final class AppContainer {
     func collapseToBackground() {
         settingsWindowController?.close()
         onboardingController?.close()
+        donateWindowController?.close()
         menuBarController.closePopover()
         NSApp.hide(nil)
         notificationService.postInformational(
