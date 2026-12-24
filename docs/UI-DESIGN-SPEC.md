@@ -565,3 +565,29 @@
 - 裸色值 / 裸字号自检 0；`assert-no-network.sh` ALL PASS。
 - `build-app.sh release universal` 成功；`ui-snapshot.sh` 浅色/深色各 10 场景存活。
 - 视觉走查：`/tmp/win-tab0.png`、`/tmp/win-settings-tab2.png`、`/tmp/win-settings-tab3-wellness.png`、`/tmp/sc-fullscreen.png`、`/tmp/sc-floatingcard.png` 逐张核验，预设卡片、下拉框、层级胶囊、大字号遮罩与悬浮卡均清晰无截断、无重叠。
+
+---
+
+## 12. 落地记录（v2.3）：全屏强弹窗卡片化与视觉层级精修
+
+### 目标
+用户要求「强弹窗展示时界面美观大气、字体足够大且层级清晰」。v2.2 的全屏遮罩为纯文字等宽居中堆叠，缺少视觉锚点与内容容器，层级仅靠字号区分，观感平淡。
+
+### 视觉结构（自上而下，居中卡片内）
+1. **顶部类别徽章**：按 `request.taskID` 映射 SF Symbol + 中文类别（饮水/护眼/起身/拉伸/姿势/呼吸/微休息/番茄/作息/屏幕/户外/健康），品牌色浅底圆角胶囊，`overlayBadge` 15pt semibold。
+2. **主标题** `overlayTitle` 52pt bold + **说明** `overlayDetail` 22pt。
+3. **分隔线** `overlayDivider`（360×1）。
+4. **倒计时视觉焦点** `overlayDisplay` 96pt 等宽数字 + **解锁进度条** `OverlayProgressBar`（品牌色填充，随 `BreakViewModel.unlockProgress` 增长）+ **提示** `overlayHint` 19pt。
+5. **主次按钮行**：确认（品牌色填充）/ 稍后（描边），`overlayButton` 20pt、高 56pt、最小宽 220/190pt。
+6. **长按跳过条** `LongPressSkipControl`：360×60、`Radius.xl` 圆角、`overlayLongPress` 17pt、进度条加粗至 8pt。
+
+### 新增 Token（`Theme.swift`）
+- 字号：`overlayBadge` 15pt；`overlayDisplay` 72→96、`overlayTitle` 44→52 bold、`overlayDetail` 20→22、`overlayButton` 18→20、`overlayHint` 18→19、`overlayLongPress` 16→17。
+- 颜色：`overlayCardFill`（浅/深色近不透明 0.99，杜绝背景透字）、`overlayCardStroke`、`overlayBadgeFill`、`overlayBadgeTint`、`overlayCountdownTrack`、`overlayDivider`；`surfaceOverlay` 不透明度 0.86→0.90。
+- 间距/圆角/阴影：`overlayCardPadding` 44、`overlaySectionGap` 32、`Radius.overlayCard` 28、`Shadow.overlayCard`。
+
+### 关键坑
+`applyOverlayBackground()` 若在子视图 `wantsLayer = true` 之前调用，`layer?.backgroundColor` 因可选链静默失败，卡片实际透明并透出背后界面文字。修复：将调用移至 `setupUI()` 末尾，待所有子视图 layer 就绪后统一应用深浅色。
+
+### 验证
+319 用例 / 27 套件全通过；业务 UI 裸色值/裸字号 0；`assert-no-network.sh` ALL PASS；universal 包 7.5M；浅色/深色各 10 场景存活，放大核验 `artifacts/ui-snapshots/{light,dark}/fullscreen.png` 无透字、无截断、无重叠，深浅色对比度正常。

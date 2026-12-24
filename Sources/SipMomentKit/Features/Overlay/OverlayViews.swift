@@ -11,6 +11,8 @@ import Combine
 final class BreakViewModel: NSObject {
 
     let request: FullScreenRequest
+    /// 倒计时总时长（用于进度条比例），至少为 1。
+    let totalSeconds: Int
 
     var remainingSeconds: Int = 0 {
         didSet {
@@ -37,9 +39,16 @@ final class BreakViewModel: NSObject {
 
     init(request: FullScreenRequest) {
         self.request = request
+        self.totalSeconds = max(1, request.countdownSeconds)
         self.remainingSeconds = max(0, request.countdownSeconds)
         self.isUnlocked = request.countdownSeconds <= 0
         super.init()
+    }
+
+    /// 解锁进度 0...1（1 表示倒计时结束、可确认）。
+    var unlockProgress: Double {
+        guard totalSeconds > 0 else { return 1 }
+        return min(1, max(0, Double(totalSeconds - remainingSeconds) / Double(totalSeconds)))
     }
 
     /// 注册观察者，返回可用于移除的 token。支持多屏同时观察。
@@ -126,7 +135,7 @@ final class LongPressSkipControl: NSView {
 
     private func setupUI() {
         wantsLayer = true
-        layer?.cornerRadius = SipTheme.Radius.md
+        layer?.cornerRadius = SipTheme.Radius.xl
         layer?.backgroundColor = SipTheme.Color.overlayControlFill.cgColor
         layer?.borderColor = SipTheme.Color.overlayControlStroke.cgColor
         layer?.borderWidth = 1
@@ -149,13 +158,13 @@ final class LongPressSkipControl: NSView {
 
         NSLayoutConstraint.activate([
             titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 11),
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 12),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
-            progressIndicator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            progressIndicator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            progressIndicator.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
-            progressIndicator.heightAnchor.constraint(equalToConstant: 6)
+            progressIndicator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            progressIndicator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+            progressIndicator.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+            progressIndicator.heightAnchor.constraint(equalToConstant: 8)
         ])
     }
 
@@ -230,6 +239,71 @@ final class LongPressSkipControl: NSView {
     }
 }
 
+// MARK: - 解锁进度条
+
+/// 强弹窗倒计时解锁进度条：自绘圆角轨道 + 品牌色填充，随 `progress` 刷新。
+@MainActor
+final class OverlayProgressBar: NSView {
+
+    var progress: Double = 0 {
+        didSet { needsDisplay = true }
+    }
+
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let track = SipTheme.Color.overlayCountdownTrack
+            let fill = SipTheme.Color.brand
+            let radius = bounds.height / 2
+            track.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+            let width = bounds.width * CGFloat(min(1, max(0, progress)))
+            guard width > 0.5 else { return }
+            fill.setFill()
+            NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: width, height: bounds.height),
+                         xRadius: radius, yRadius: radius).fill()
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+// MARK: - 类别徽章文案与图标
+
+private extension TaskIDs {
+    /// 强弹窗顶部类别徽章的图标与文案（按任务类型）。
+    static func overlayBadge(for taskID: TaskID) -> (symbol: String, title: String) {
+        switch taskID {
+        case water: return ("drop.fill", "饮水提醒")
+        case eyeRest: return ("eye.fill", "护眼提醒")
+        case standUp: return ("figure.walk", "起身活动")
+        case stretch: return ("figure.strengthtraining.traditional", "拉伸放松")
+        case posture: return ("person.crop.rectangle", "姿势提醒")
+        case breathing: return ("wind", "呼吸放松")
+        case microBreak: return ("cup.and.saucer.fill", "微休息")
+        case pomodoro: return ("timer", "番茄专注")
+        case bedtime: return ("moon.stars.fill", "作息提醒")
+        case screenTime: return ("desktopcomputer", "屏幕时间")
+        case sunlight: return ("sun.max.fill", "户外活动")
+        default: return ("bell.fill", "健康提醒")
+        }
+    }
+}
+
 // MARK: - 严格模式全屏视图
 
 /// 严格模式全屏界面（每屏一个实例，共享同一个 `BreakViewModel`）。
@@ -239,6 +313,12 @@ final class FullScreenBreakView: NSView {
     private let viewModel: BreakViewModel
     private var observerToken: UUID?
 
+    private let cardView = NSView()
+    private let badgeView = NSView()
+    private let badgeIcon = NSImageView()
+    private let badgeLabel = NSTextField(labelWithString: "")
+    private let dividerView = NSView()
+    private let countdownProgress = OverlayProgressBar()
     private let headlineLabel = NSTextField(wrappingLabelWithString: "")
     private let detailLabel = NSTextField(wrappingLabelWithString: "")
     private let countdownLabel = NSTextField(labelWithString: "")
@@ -291,7 +371,6 @@ final class FullScreenBreakView: NSView {
     private func setupUI() {
         wantsLayer = true
         layer?.backgroundColor = SipTheme.Color.surfaceOverlay.cgColor
-        applyOverlayBackground()
 
         let request = viewModel.request
 
@@ -321,6 +400,41 @@ final class FullScreenBreakView: NSView {
         unlockHintLabel.font = SipTheme.Font.overlayHint
         unlockHintLabel.textColor = SipTheme.Color.textOnOverlaySecondary
         unlockHintLabel.alignment = .center
+
+        // 顶部类别徽章（图标 + 类别文案，品牌色浅底）
+        let badge = TaskIDs.overlayBadge(for: request.taskID)
+        let badgeSymbol = NSImage(systemSymbolName: badge.symbol, accessibilityDescription: nil)
+        badgeIcon.image = badgeSymbol
+        badgeIcon.contentTintColor = SipTheme.Color.overlayBadgeTint
+        badgeIcon.setAccessibilityElement(false)
+        badgeIcon.translatesAutoresizingMaskIntoConstraints = false
+
+        badgeLabel.stringValue = badge.title
+        badgeLabel.font = SipTheme.Font.overlayBadge
+        badgeLabel.textColor = SipTheme.Color.overlayBadgeTint
+        badgeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        badgeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        badgeLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let badgeRow = NSStackView(views: [badgeIcon, badgeLabel])
+        badgeRow.orientation = .horizontal
+        badgeRow.alignment = .centerY
+        badgeRow.spacing = SipTheme.Space.s2
+        badgeRow.translatesAutoresizingMaskIntoConstraints = false
+
+        badgeView.wantsLayer = true
+        badgeView.layer?.cornerRadius = 20
+        badgeView.layer?.masksToBounds = true
+        badgeView.translatesAutoresizingMaskIntoConstraints = false
+        badgeView.addSubview(badgeRow)
+
+        // 分隔线
+        dividerView.wantsLayer = true
+        dividerView.translatesAutoresizingMaskIntoConstraints = false
+
+        // 倒计时进度条
+        countdownProgress.translatesAutoresizingMaskIntoConstraints = false
+        countdownProgress.progress = viewModel.unlockProgress
 
         // 确认按钮（主操作：品牌色填充）
         confirmButton.title = request.confirmButtonTitle ?? "我喝了 \(request.confirmAmountMl) ml"
@@ -361,61 +475,103 @@ final class FullScreenBreakView: NSView {
         let buttonRow = NSStackView(views: [confirmButton, snoozeButton])
         buttonRow.orientation = .horizontal
         buttonRow.alignment = .centerY
-        buttonRow.spacing = 16
+        buttonRow.spacing = SipTheme.Space.s4
 
-        let stack = NSStackView(views: [
+        // 中央卡片内容层级：徽章 → 标题 → 说明 → 分隔线 → 倒计时 → 进度条 → 提示 → 按钮 → 长按
+        let cardStack = NSStackView(views: [
+            badgeView,
             headlineLabel,
             detailLabel,
+            dividerView,
             countdownLabel,
+            countdownProgress,
             unlockHintLabel,
             buttonRow,
             longPressControl
         ])
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.spacing = SipTheme.Space.s4
-        stack.setCustomSpacing(SipTheme.Space.overlayLoose, after: detailLabel)
-        stack.setCustomSpacing(SipTheme.Space.overlayTight, after: countdownLabel)
-        stack.setCustomSpacing(SipTheme.Space.overlayWide, after: unlockHintLabel)
-        stack.setCustomSpacing(SipTheme.Space.s6, after: buttonRow)
-        stack.translatesAutoresizingMaskIntoConstraints = false
+        cardStack.orientation = .vertical
+        cardStack.alignment = .centerX
+        cardStack.spacing = SipTheme.Space.s4
+        cardStack.setCustomSpacing(SipTheme.Space.s5, after: badgeView)
+        cardStack.setCustomSpacing(SipTheme.Space.s3, after: headlineLabel)
+        cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: detailLabel)
+        cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: dividerView)
+        cardStack.setCustomSpacing(SipTheme.Space.s4, after: countdownLabel)
+        cardStack.setCustomSpacing(SipTheme.Space.s3, after: countdownProgress)
+        cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: unlockHintLabel)
+        cardStack.setCustomSpacing(SipTheme.Space.s5, after: buttonRow)
+        cardStack.translatesAutoresizingMaskIntoConstraints = false
 
-        addSubview(stack)
+        cardView.wantsLayer = true
+        cardView.layer?.cornerRadius = SipTheme.Radius.overlayCard
+        cardView.layer?.borderWidth = 1
+        cardView.translatesAutoresizingMaskIntoConstraints = false
+        cardView.addSubview(cardStack)
+
+        addSubview(cardView)
         addSubview(exitButton)
 
         NSLayoutConstraint.activate([
-            // 主内容居中
-            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 40),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -40),
-            stack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 60),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -40),
+            // 中央卡片：居中，宽度自适应但受屏幕与上限约束
+            cardView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            cardView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            cardView.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
+            cardView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 40),
+            cardView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -40),
+            cardView.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 72),
+            cardView.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: 40),
+
+            // 卡片内边距
+            cardStack.topAnchor.constraint(equalTo: cardView.topAnchor, constant: SipTheme.Space.overlayCardPadding),
+            cardStack.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -SipTheme.Space.overlayCardPadding),
+            cardStack.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: SipTheme.Space.overlayCardPadding),
+            cardStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -SipTheme.Space.overlayCardPadding),
+
+            // 徽章内边距
+            badgeRow.topAnchor.constraint(equalTo: badgeView.topAnchor, constant: 6),
+            badgeRow.bottomAnchor.constraint(equalTo: badgeView.bottomAnchor, constant: -6),
+            badgeRow.leadingAnchor.constraint(equalTo: badgeView.leadingAnchor, constant: 14),
+            badgeRow.trailingAnchor.constraint(equalTo: badgeView.trailingAnchor, constant: -14),
+            badgeIcon.widthAnchor.constraint(equalToConstant: 18),
+            badgeIcon.heightAnchor.constraint(equalToConstant: 18),
+
+            // 分隔线
+            dividerView.widthAnchor.constraint(equalToConstant: 360),
+            dividerView.heightAnchor.constraint(equalToConstant: 1),
+
+            // 进度条
+            countdownProgress.widthAnchor.constraint(equalToConstant: 360),
+            countdownProgress.heightAnchor.constraint(equalToConstant: 8),
 
             // 文本宽度限制
-            headlineLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 880),
-            detailLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
+            headlineLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 620),
+            detailLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 580),
 
             // 按钮尺寸
-            confirmButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
-            confirmButton.heightAnchor.constraint(equalToConstant: 52),
-            snoozeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
-            snoozeButton.heightAnchor.constraint(equalToConstant: 52),
+            confirmButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
+            confirmButton.heightAnchor.constraint(equalToConstant: 56),
+            snoozeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 190),
+            snoozeButton.heightAnchor.constraint(equalToConstant: 56),
 
             // 长按控件尺寸
-            longPressControl.widthAnchor.constraint(equalToConstant: 320),
-            longPressControl.heightAnchor.constraint(equalToConstant: 56),
+            longPressControl.widthAnchor.constraint(equalToConstant: 360),
+            longPressControl.heightAnchor.constraint(equalToConstant: 60),
 
             // 右上角退出按钮
             exitButton.topAnchor.constraint(equalTo: topAnchor, constant: 24),
             exitButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24)
         ])
+
+        // 所有子视图 wantsLayer 已就绪，统一应用深浅色与卡片/徽章/分隔线配色
+        applyOverlayBackground()
     }
 
     private func refreshUI() {
         let unlocked = viewModel.isUnlocked
         countdownLabel.isHidden = unlocked
         countdownLabel.stringValue = "\(viewModel.remainingSeconds)"
+        countdownProgress.isHidden = unlocked
+        countdownProgress.progress = viewModel.unlockProgress
         unlockHintLabel.stringValue = unlocked ? "现在可以确认了" : "（\(viewModel.remainingSeconds) 秒后可确认）"
         confirmButton.isEnabled = unlocked
         snoozeButton.isEnabled = unlocked
@@ -438,6 +594,17 @@ final class FullScreenBreakView: NSView {
                 color = SipTheme.Color.surfaceOverlay
             }
             layer?.backgroundColor = color.cgColor
+
+            // 中央卡片、徽章与分隔线同步深浅色
+            cardView.layer?.backgroundColor = SipTheme.Color.overlayCardFill.cgColor
+            cardView.layer?.borderColor = SipTheme.Color.overlayCardStroke.cgColor
+            if let layer = cardView.layer {
+                SipTheme.Shadow.apply(SipTheme.Shadow.overlayCard, to: layer)
+            }
+            badgeView.layer?.backgroundColor = SipTheme.Color.overlayBadgeFill.cgColor
+            badgeIcon.contentTintColor = SipTheme.Color.overlayBadgeTint
+            badgeLabel.textColor = SipTheme.Color.overlayBadgeTint
+            dividerView.layer?.backgroundColor = SipTheme.Color.overlayDivider.cgColor
         }
     }
 

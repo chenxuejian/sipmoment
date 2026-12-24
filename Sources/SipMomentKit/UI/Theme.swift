@@ -49,8 +49,8 @@ enum SipTheme {
         static let surfaceOverlay = NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return isDark
-                ? NSColor(srgbRed: 0x0F / 255.0, green: 0x16 / 255.0, blue: 0x20 / 255.0, alpha: 0.92)
-                : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.86)
+                ? NSColor(srgbRed: 0x0F / 255.0, green: 0x16 / 255.0, blue: 0x20 / 255.0, alpha: 0.94)
+                : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.90)
         }
         /// 遮罩上的正文（与 surfaceOverlay 成对）。
         static let textOnOverlay = dynamic(light: 0x1D1D1F, dark: 0xF5F5F7)
@@ -58,6 +58,21 @@ enum SipTheme {
         /// 遮罩内控件底色/描边（长按跳过条）。
         static let overlayControlFill = dynamicAlpha(light: (0x000000, 0.06), dark: (0xFFFFFF, 0.12))
         static let overlayControlStroke = dynamicAlpha(light: (0x000000, 0.12), dark: (0xFFFFFF, 0.22))
+        /// 强弹窗中央内容卡片：与半透明遮罩分离，形成明确视觉层级（近不透明，杜绝背景透字）。
+        static let overlayCardFill = NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return isDark
+                ? NSColor(srgbRed: 0x1C / 255.0, green: 0x24 / 255.0, blue: 0x30 / 255.0, alpha: 0.99)
+                : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.99)
+        }
+        static let overlayCardStroke = dynamicAlpha(light: (0x000000, 0.07), dark: (0xFFFFFF, 0.12))
+        /// 强弹窗顶部类别徽章底色与图标色（品牌色系）。
+        static let overlayBadgeFill = soft(brand, light: 0.10, dark: 0.18)
+        static let overlayBadgeTint = brand
+        /// 强弹窗倒计时进度轨道。
+        static let overlayCountdownTrack = dynamicAlpha(light: (0x000000, 0.08), dark: (0xFFFFFF, 0.14))
+        /// 强弹窗内容分隔线。
+        static let overlayDivider = dynamicAlpha(light: (0x000000, 0.09), dark: (0xFFFFFF, 0.12))
 
         // MARK: 线条与描边
 
@@ -150,18 +165,20 @@ enum SipTheme {
         // 全屏强弹窗与悬浮卡专用，不复用 display/title1/bodyLarge/buttonLarge，
         // 以免改动 Popover、设置页等复用这些字号的界面布局。
 
-        /// 72 / semibold，等宽数字：全屏遮罩倒计时。
-        static var overlayDisplay: NSFont { digits(72, weight: .semibold) }
-        /// 44 / semibold：全屏遮罩主标题。
-        static var overlayTitle: NSFont { font(44, weight: .semibold) }
-        /// 20 / regular：全屏遮罩说明文字。
-        static var overlayDetail: NSFont { font(20, weight: .regular) }
-        /// 18 / medium：全屏遮罩解锁提示。
-        static var overlayHint: NSFont { font(18, weight: .medium) }
-        /// 18 / medium：全屏遮罩确认 / 稍后按钮。
-        static var overlayButton: NSFont { font(18, weight: .medium) }
-        /// 16 / medium：全屏遮罩长按跳过条标题。
-        static var overlayLongPress: NSFont { font(16, weight: .medium) }
+        /// 96 / semibold，等宽数字：全屏遮罩倒计时（视觉焦点，层级最高）。
+        static var overlayDisplay: NSFont { digits(96, weight: .semibold) }
+        /// 52 / bold：全屏遮罩主标题。
+        static var overlayTitle: NSFont { font(52, weight: .bold) }
+        /// 22 / regular：全屏遮罩说明文字。
+        static var overlayDetail: NSFont { font(22, weight: .regular) }
+        /// 19 / medium：全屏遮罩解锁提示。
+        static var overlayHint: NSFont { font(19, weight: .medium) }
+        /// 20 / medium：全屏遮罩确认 / 稍后按钮。
+        static var overlayButton: NSFont { font(20, weight: .medium) }
+        /// 17 / medium：全屏遮罩长按跳过条标题。
+        static var overlayLongPress: NSFont { font(17, weight: .medium) }
+        /// 15 / semibold：全屏遮罩顶部类别徽章。
+        static var overlayBadge: NSFont { font(15, weight: .semibold) }
         /// 17 / semibold：悬浮卡标题。
         static var floatingTitle: NSFont { font(17, weight: .semibold) }
         /// 13 / regular：悬浮卡正文。
@@ -200,6 +217,9 @@ enum SipTheme {
         static let overlayTight: CGFloat = 6
         static let overlayLoose: CGFloat = 10
         static let overlayWide: CGFloat = 28
+        /// 强弹窗中央卡片内边距与区块间距。
+        static let overlayCardPadding: CGFloat = 44
+        static let overlaySectionGap: CGFloat = 32
         /// 页面内边距。
         static let page: CGFloat = 16
         /// 卡片内边距。
@@ -213,6 +233,7 @@ enum SipTheme {
         static let md: CGFloat = 10
         static let lg: CGFloat = 14
         static let xl: CGFloat = 18
+        static let overlayCard: CGFloat = 28
         static let pill: CGFloat = 999
     }
 
@@ -228,6 +249,7 @@ enum SipTheme {
         static let card = Spec(color: NSColor.black.withAlphaComponent(0.06), radius: 6, yOffset: -2)
         static let float = Spec(color: NSColor.black.withAlphaComponent(0.18), radius: 24, yOffset: -8)
         static let overlay = Spec(color: NSColor.black.withAlphaComponent(0.35), radius: 40, yOffset: -12)
+        static let overlayCard = Spec(color: NSColor.black.withAlphaComponent(0.16), radius: 32, yOffset: -12)
 
         /// 深色模式下阴影减弱 40%。
         static func resolved(_ spec: Spec, isDark: Bool) -> Spec {
