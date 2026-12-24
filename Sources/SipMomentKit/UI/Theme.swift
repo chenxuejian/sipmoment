@@ -146,6 +146,33 @@ enum SipTheme {
             NSFont.monospacedSystemFont(ofSize: (11 * scale).rounded(), weight: .regular)
         }
 
+        // MARK: 遮罩与大字号专用阶梯
+        // 全屏强弹窗与悬浮卡专用，不复用 display/title1/bodyLarge/buttonLarge，
+        // 以免改动 Popover、设置页等复用这些字号的界面布局。
+
+        /// 72 / semibold，等宽数字：全屏遮罩倒计时。
+        static var overlayDisplay: NSFont { digits(72, weight: .semibold) }
+        /// 44 / semibold：全屏遮罩主标题。
+        static var overlayTitle: NSFont { font(44, weight: .semibold) }
+        /// 20 / regular：全屏遮罩说明文字。
+        static var overlayDetail: NSFont { font(20, weight: .regular) }
+        /// 18 / medium：全屏遮罩解锁提示。
+        static var overlayHint: NSFont { font(18, weight: .medium) }
+        /// 18 / medium：全屏遮罩确认 / 稍后按钮。
+        static var overlayButton: NSFont { font(18, weight: .medium) }
+        /// 16 / medium：全屏遮罩长按跳过条标题。
+        static var overlayLongPress: NSFont { font(16, weight: .medium) }
+        /// 17 / semibold：悬浮卡标题。
+        static var floatingTitle: NSFont { font(17, weight: .semibold) }
+        /// 13 / regular：悬浮卡正文。
+        static var floatingBody: NSFont { font(13, weight: .regular) }
+        /// 18 / semibold，等宽数字：悬浮卡数值。
+        static var floatingInfo: NSFont { digits(18, weight: .semibold) }
+        /// 14 / medium：悬浮卡按钮。
+        static var floatingButton: NSFont { font(14, weight: .medium) }
+        /// 11 / regular：悬浮卡倒计时。
+        static var floatingCaption: NSFont { font(11, weight: .regular) }
+
         /// 按旧字号参数映射到最近的阶梯档位（用于 `textLabel(size:)` 这类通用工厂）。
         static func forSize(_ size: CGFloat) -> NSFont {
             switch size {
@@ -169,6 +196,10 @@ enum SipTheme {
         static let s5: CGFloat = 20
         static let s6: CGFloat = 24
         static let s8: CGFloat = 32
+        /// 遮罩大字号排版专用间距（4pt 网格之间的微调档）。
+        static let overlayTight: CGFloat = 6
+        static let overlayLoose: CGFloat = 10
+        static let overlayWide: CGFloat = 28
         /// 页面内边距。
         static let page: CGFloat = 16
         /// 卡片内边距。

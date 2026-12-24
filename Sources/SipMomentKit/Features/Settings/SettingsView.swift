@@ -5,13 +5,55 @@ import UniformTypeIdentifiers
 
 // MARK: - 内部辅助类型
 
-/// 文本输入框 / 错误提示的唯一键。除校验器字段外，还包含几个仅需解析校验的数值字段。
-private enum ControlKey: Hashable {
-    case settings(SettingsField)
-    case eyeRestDuration
-    case standUpDuration
+/// 下拉选项：展示标题与写入 draft 的真实值分离，保证文案友好且数据精准。
+private struct ChoiceOption {
+    let title: String
+    let value: String
+}
+
+/// 全部预设下拉的唯一键，避免散落魔法值。
+private enum ChoiceKey: Hashable {
+    case scheduleStart
+    case scheduleLunchStart
+    case scheduleAfternoonStart
+    case scheduleEnd
+    case interval
+    case dailyGoalMl
+    case cupCapacityMl
+    case quickAdd
+    case snoozeMinutes
+    case snoozeLimit
+    case escalationDelaySeconds
+    case strictDailyCap
     case floatingCardSuppressHours
+    case eyeRestInterval
+    case eyeRestDuration
+    case standUpInterval
+    case standUpDuration
+    case strongPopupMinInterval
     case taskInterval(TaskID)
+
+    /// 与 SettingsValidator 字段的映射（部分字段无对应下拉）。
+    init?(field: SettingsField) {
+        switch field {
+        case .scheduleStart: self = .scheduleStart
+        case .scheduleLunchStart: self = .scheduleLunchStart
+        case .scheduleAfternoonStart: self = .scheduleAfternoonStart
+        case .scheduleEnd: self = .scheduleEnd
+        case .interval: self = .interval
+        case .dailyGoalMl: self = .dailyGoalMl
+        case .cupCapacityMl: self = .cupCapacityMl
+        case .markMl, .quickAdd: self = .quickAdd
+        case .snoozeMinutes: self = .snoozeMinutes
+        case .snoozeLimit: self = .snoozeLimit
+        case .escalationDelaySeconds: self = .escalationDelaySeconds
+        case .strictDailyCap: self = .strictDailyCap
+        case .eyeRestInterval: self = .eyeRestInterval
+        case .standUpInterval: self = .standUpInterval
+        case .strongPopupMinInterval: self = .strongPopupMinInterval
+        case .idleThresholdMinutes, .taskInterval: return nil
+        }
+    }
 }
 
 private enum ToggleKind: Hashable {
@@ -36,6 +78,176 @@ private enum PopupKind: Hashable {
     case retention
 }
 
+/// 顶部「快速开始」三套预设：开箱即用，一键写入并保存全部选项。
+private enum PresetKind: String, CaseIterable {
+    case standardOffice
+    case sedentaryProtection
+    case lightReminder
+
+    var title: String {
+        switch self {
+        case .standardOffice: return "标准办公（推荐）"
+        case .sedentaryProtection: return "久坐防护"
+        case .lightReminder: return "轻量提醒"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .standardOffice: return "均衡作息 · 喝水 / 护眼 / 起身强弹窗"
+        case .sedentaryProtection: return "45 分钟补水 · 护眼起身加密 · 拉伸与姿势"
+        case .lightReminder: return "低频悬浮卡 · 不打断专注 · 仅保留喝水"
+        }
+    }
+
+    var isRecommended: Bool { self == .standardOffice }
+
+    /// 以当前设置为基础应用整套预设，保留通用 / 静默 / 暂停等无关字段。
+    func apply(to settings: inout AppSettings) {
+        settings.schedule = WorkSchedule(
+            startMinute: 510,
+            lunchStartMinute: 720,
+            afternoonStartMinute: 810,
+            endMinute: 1080,
+            intervalMinutes: 60
+        )
+        settings.goal = GoalSettings(
+            dailyGoalMl: 2000,
+            cupCapacityMl: 1000,
+            markMl: autoMarkMl(for: 1000),
+            quickAddMl: [50, 100, 250, 500]
+        )
+        // ReminderSettings() 默认值即「温和 / 15 分钟稍后 / 升级 60 秒 /
+        // 护眼 20×20 / 起身 60×60 / 强弹窗开且仅喝水护眼起身」。
+        settings.reminder = ReminderSettings()
+
+        switch self {
+        case .standardOffice:
+            break
+
+        case .sedentaryProtection:
+            settings.schedule.intervalMinutes = 45
+            settings.reminder.eyeRestIntervalMinutes = 20
+            settings.reminder.standUpIntervalMinutes = 45
+            for taskID in [TaskIDs.standUp, TaskIDs.stretch, TaskIDs.posture] {
+                guard var config = settings.reminder.taskConfigs[taskID] else { continue }
+                if taskID == TaskIDs.standUp { config.intervalMinutes = 45 }
+                config.enabled = true
+                settings.reminder.taskConfigs[taskID] = config
+            }
+
+        case .lightReminder:
+            settings.schedule.intervalMinutes = 90
+            settings.goal.dailyGoalMl = 1800
+            settings.reminder.strongPopupsEnabled = false
+            settings.reminder.floatingCardEnabled = true
+            settings.reminder.strongPopupTaskIDs = [TaskIDs.water]
+            settings.reminder.eyeRestEnabled = false
+            settings.reminder.standUpEnabled = false
+            for (taskID, var config) in settings.reminder.taskConfigs {
+                config.enabled = (taskID == TaskIDs.water)
+                if taskID == TaskIDs.water { config.intervalMinutes = 90 }
+                settings.reminder.taskConfigs[taskID] = config
+            }
+        }
+
+        settings.goal.markMl = autoMarkMl(for: settings.goal.cupCapacityMl)
+    }
+}
+
+/// 杯容量 → 刻度自动计算（85%，默认 1000 → 850）。
+private func autoMarkMl(for cupCapacityMl: Int) -> Int {
+    Int((Double(cupCapacityMl) * 0.85).rounded())
+}
+
+/// 顶部预设按钮卡片：Apple 分组卡片观感，整卡可点击。
+private final class PresetButton: NSButton {
+
+    var isSelected: Bool = false {
+        didSet { applyColors() }
+    }
+
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let subtitleLabel = NSTextField(wrappingLabelWithString: "")
+
+    init(kind: PresetKind, target: AnyObject?, action: Selector) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isBordered = false
+        bezelStyle = .rounded
+        title = ""
+        self.target = target
+        self.action = action
+        setAccessibilityLabel(kind.title)
+        wantsLayer = true
+        layer?.cornerRadius = SipTheme.Radius.md
+        layer?.borderWidth = 1
+
+        titleLabel.stringValue = kind.title
+        titleLabel.font = SipTheme.Font.bodyMedium
+        titleLabel.textColor = SipTheme.Color.textPrimary
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        subtitleLabel.stringValue = kind.subtitle
+        subtitleLabel.font = SipTheme.Font.caption
+        subtitleLabel.textColor = SipTheme.Color.textSecondary
+        subtitleLabel.maximumNumberOfLines = 2
+        subtitleLabel.lineBreakMode = .byWordWrapping
+
+        let header = NSStackView()
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.spacing = SipTheme.Space.s2
+        header.translatesAutoresizingMaskIntoConstraints = false
+        header.addArrangedSubview(titleLabel)
+        if kind.isRecommended {
+            header.addArrangedSubview(SipPillView(text: "推荐", tint: SipTheme.Color.brand))
+        }
+
+        let stack = NSStackView(views: [header, subtitleLabel])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = SipTheme.Space.s1
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: SipTheme.Space.s3),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SipTheme.Space.s3),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SipTheme.Space.s3),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -SipTheme.Space.s3),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: 72),
+        ])
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applyColors()
+    }
+
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = isSelected
+                ? SipTheme.Color.brandSoft.cgColor
+                : SipTheme.Color.surfaceCard.cgColor
+            layer?.borderColor = isSelected
+                ? SipTheme.Color.brand.cgColor
+                : SipTheme.Color.separatorStrong.cgColor
+        }
+    }
+}
+
 /// 滚动视图文档视图：flipped 让内容从顶部开始排布。
 private final class FlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
@@ -43,7 +255,7 @@ private final class FlippedDocumentView: NSView {
 
 /// 纯 AppKit 实现：设置窗口。
 @MainActor
-final class SettingsView: NSViewController, NSTextFieldDelegate {
+final class SettingsView: NSViewController {
 
     // MARK: - 状态
 
@@ -56,26 +268,32 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     private var saveButton: NSButton?
     private var saveMessageLabel: NSTextField?
 
-    // 文本控件注册表
-    private var textFields: [ControlKey: NSTextField] = [:]
-    private var errorLabels: [ControlKey: NSTextField] = [:]
-    private var textFieldKeys: [ObjectIdentifier: ControlKey] = [:]
-    private var parseErrors: [ControlKey: String] = [:]
+    // 预设下拉注册表（唯一事实源：ChoiceKey → 候选值表 + 控件 + 反向索引）
+    private static var choiceTable: [ChoiceKey: [ChoiceOption]] = buildChoiceTable()
+    private var choicePopups: [ChoiceKey: NSPopUpButton] = [:]
+    private var choiceKinds: [ObjectIdentifier: ChoiceKey] = [:]
+    private var errorLabels: [ChoiceKey: NSTextField] = [:]
 
     // 其他控件注册表
     private var stylePopup: NSPopUpButton?
     private var soundPopup: NSPopUpButton?
     private var retentionPopup: NSPopUpButton?
     private var popupKinds: [ObjectIdentifier: PopupKind] = [:]
+    private var presetButtons: [PresetKind: PresetButton] = [:]
 
     private var checkboxes: [ToggleKind: NSButton] = [:]
     private var toggleKinds: [ObjectIdentifier: ToggleKind] = [:]
     /// 健康提醒 Tab 的行容器（关闭时整行降透明度）。
     private var wellnessRowContainers: [TaskID: NSView] = [:]
 
+    /// 高级选项折叠区（默认收起）。
+    private var advancedDisclosure: NSButton?
+    private var advancedSection: NSView?
+
     // 只读信息行
     private var checkpointsLabel: NSTextField?
     private var nextCheckpointLabel: NSTextField?
+    private var markInfoLabel: NSTextField?
     private var launchAtLoginStatusLabel: NSTextField?
     private var notificationStatusLabel: NSTextField?
     private var requestNotificationButton: NSButton?
@@ -91,6 +309,54 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     private let soundTitles = ["Glass", "Bottle", "Ping", "none"]
     private let retentionValues = [0, 365, 730]
     private let retentionTitles = ["永久", "365 天", "730 天"]
+
+    // MARK: - 候选值表
+
+    /// 07:00–22:00 每 30 分钟一档，共 31 档（覆盖默认 08:30/12:00/13:30/18:00）。
+    private static let timeOptions: [ChoiceOption] = (0..<31).map { index in
+        let text = String(format: "%02d:%02d", 7 + index / 2, (index % 2) * 30)
+        return ChoiceOption(title: text, value: text)
+    }
+
+    private static func options(_ pairs: [(String, String)]) -> [ChoiceOption] {
+        pairs.map { ChoiceOption(title: $0.0, value: $0.1) }
+    }
+
+    private static func numberOptions(_ values: [Int], unit: String) -> [ChoiceOption] {
+        values.map { ChoiceOption(title: "\($0) \(unit)", value: String($0)) }
+    }
+
+    private static func buildChoiceTable() -> [ChoiceKey: [ChoiceOption]] {
+        var table: [ChoiceKey: [ChoiceOption]] = [:]
+        for key in [ChoiceKey.scheduleStart, .scheduleLunchStart, .scheduleAfternoonStart, .scheduleEnd] {
+            table[key] = timeOptions
+        }
+        table[.interval] = numberOptions([30, 45, 60, 90, 120], unit: "分钟")
+        table[.dailyGoalMl] = numberOptions([1500, 1800, 2000, 2500, 3000], unit: "ml")
+        table[.cupCapacityMl] = numberOptions([200, 250, 300, 500, 750, 1000], unit: "ml")
+        table[.quickAdd] = options([
+            ("50, 100, 250, 500（推荐）", "50,100,250,500"),
+            ("100, 200, 300, 500", "100,200,300,500"),
+            ("100, 250, 500", "100,250,500"),
+            ("150, 300, 450", "150,300,450"),
+        ])
+        table[.snoozeMinutes] = numberOptions([5, 10, 15, 30], unit: "分钟")
+        table[.snoozeLimit] = numberOptions([1, 2, 3, 5], unit: "次")
+        table[.escalationDelaySeconds] = numberOptions([30, 60, 120, 180], unit: "秒")
+        table[.strictDailyCap] = numberOptions([3, 5, 8, 12], unit: "次")
+        table[.floatingCardSuppressHours] = numberOptions([1, 2, 6, 24], unit: "小时")
+        table[.eyeRestInterval] = numberOptions([15, 20, 30, 45], unit: "分钟")
+        table[.eyeRestDuration] = numberOptions([10, 20, 30, 45], unit: "秒")
+        table[.standUpInterval] = numberOptions([30, 45, 60, 90], unit: "分钟")
+        table[.standUpDuration] = numberOptions([30, 60, 90, 120], unit: "秒")
+        table[.strongPopupMinInterval] = numberOptions([20, 30, 45], unit: "分钟")
+
+        let taskOptions = numberOptions([15, 20, 25, 30, 45, 60, 90, 120, 180, 240], unit: "分钟")
+        for (taskID, _) in wellnessTaskOrder {
+            table[.taskInterval(taskID)] = taskOptions
+        }
+        return table
+    }
 
     // MARK: - 生命周期
 
@@ -119,6 +385,10 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     // MARK: - 整体布局
 
     private func setupUI() {
+        // 常驻「快速开始」预设条
+        let presetBar = buildPresetBar()
+        view.addSubview(presetBar)
+
         // Tab 容器
         let tabView = NSTabView()
         tabView.translatesAutoresizingMaskIntoConstraints = false
@@ -143,7 +413,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             tabView.addTabViewItem(item)
         }
         tabView.selectTabViewItem(at: 0)
-        // 调试入口：SIPMOMENT_DEBUG_TAB=0..4 启动时直接选中对应 Tab
+        // 调试入口：SIPMOMENT_DEBUG_TAB=0..5 启动时直接选中对应 Tab
         if let raw = ProcessInfo.processInfo.environment["SIPMOMENT_DEBUG_TAB"],
            let idx = Int(raw), idx >= 0, idx < tabView.numberOfTabViewItems {
             tabView.selectTabViewItem(at: idx)
@@ -182,21 +452,63 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         view.addSubview(footer)
 
         NSLayoutConstraint.activate([
-            tabView.topAnchor.constraint(equalTo: view.topAnchor, constant: 12),
-            tabView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            tabView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            tabView.bottomAnchor.constraint(equalTo: divider.topAnchor, constant: -8),
+            presetBar.topAnchor.constraint(equalTo: view.topAnchor, constant: SipTheme.Space.s3),
+            presetBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: SipTheme.Space.s3),
+            presetBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -SipTheme.Space.s3),
 
-            divider.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            divider.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            tabView.topAnchor.constraint(equalTo: presetBar.bottomAnchor, constant: SipTheme.Space.s3),
+            tabView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: SipTheme.Space.s3),
+            tabView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -SipTheme.Space.s3),
+            tabView.bottomAnchor.constraint(equalTo: divider.topAnchor, constant: -SipTheme.Space.s2),
+
+            divider.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: SipTheme.Space.s3),
+            divider.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -SipTheme.Space.s3),
             divider.heightAnchor.constraint(equalToConstant: 1),
             divider.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -10),
 
-            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: SipTheme.Space.s4),
+            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -SipTheme.Space.s4),
+            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -SipTheme.Space.s3),
             footer.heightAnchor.constraint(equalToConstant: 28),
         ])
+    }
+
+    // MARK: - 顶部「快速开始」预设条
+
+    private func buildPresetBar() -> NSView {
+        let bar = NSView()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+
+        let title = textLabel("快速开始", font: SipTheme.Font.headline, color: SipTheme.Color.textPrimary)
+        let subtitle = textLabel(
+            "选择预设，自动配置好全部选项",
+            font: SipTheme.Font.caption,
+            color: SipTheme.Color.textSecondary
+        )
+        let header = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s2, alignment: .centerY)
+        header.addArrangedSubview(title)
+        header.addArrangedSubview(subtitle)
+
+        let cards = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s3, alignment: .top)
+        cards.distribution = .fillEqually
+        for kind in PresetKind.allCases {
+            let button = PresetButton(kind: kind, target: self, action: #selector(presetClicked(_:)))
+            presetButtons[kind] = button
+            cards.addArrangedSubview(button)
+        }
+
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s2, alignment: .leading)
+        stack.addArrangedSubview(header)
+        stack.addArrangedSubview(cards)
+        bar.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: bar.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            cards.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+        return bar
     }
 
     // MARK: - 通用控件工厂
@@ -215,45 +527,30 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         return stack
     }
 
-    private func textLabel(_ text: String, size: CGFloat = 13, color: NSColor = SipTheme.Color.textPrimary) -> NSTextField {
+    private func textLabel(
+        _ text: String,
+        font: NSFont = SipTheme.Font.body,
+        color: NSColor = SipTheme.Color.textPrimary
+    ) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = SipTheme.Font.forSize(size)
+        label.font = font
         label.textColor = color
         label.lineBreakMode = .byTruncatingTail
         return label
     }
 
     private func sectionHeader(_ title: String) -> NSTextField {
-        let label = NSTextField(labelWithString: title)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = SipTheme.Font.headline
-        label.textColor = SipTheme.Color.textSecondary
+        let label = textLabel(title, font: SipTheme.Font.headline, color: SipTheme.Color.textSecondary)
         return label
     }
 
     private func makeButton(_ title: String, action: Selector) -> NSButton {
         let button = NSButton(title: title, target: self, action: action)
         button.bezelStyle = .rounded
+        button.font = SipTheme.Font.body
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
-    }
-
-    private func makeTextField(key: ControlKey, width: CGFloat, placeholder: String = "") -> NSTextField {
-        let field = NSTextField()
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.font = SipTheme.Font.body
-        field.isEditable = true
-        field.isSelectable = true
-        field.isBezeled = true
-        field.placeholderString = placeholder
-        field.delegate = self
-        field.target = self
-        field.action = #selector(textFieldAction(_:))
-        field.widthAnchor.constraint(equalToConstant: width).isActive = true
-        textFields[key] = field
-        textFieldKeys[ObjectIdentifier(field)] = key
-        return field
     }
 
     private func makeCheckbox(title: String, kind: ToggleKind) -> NSButton {
@@ -277,9 +574,39 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         return popup
     }
 
-    /// 表单行：左侧标题（固定宽度右对齐）+ 右侧控件（下方可挂红色错误提示）。
-    private func formRow(_ title: String, control: NSView, key: ControlKey? = nil) -> NSStackView {
-        let titleLabel = textLabel(title, color: SipTheme.Color.textSecondary)
+    /// 预设下拉工厂：从 choiceTable 读取候选值，并注册到 choicePopups / choiceKinds。
+    private func makeChoicePopup(key: ChoiceKey, width: CGFloat) -> NSPopUpButton {
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.translatesAutoresizingMaskIntoConstraints = false
+        popup.font = SipTheme.Font.body
+        popup.addItems(withTitles: (Self.choiceTable[key] ?? []).map(\.title))
+        popup.target = self
+        popup.action = #selector(popupChanged(_:))
+        popup.widthAnchor.constraint(equalToConstant: width).isActive = true
+        choicePopups[key] = popup
+        choiceKinds[ObjectIdentifier(popup)] = key
+        return popup
+    }
+
+    /// 选中指定值；若既有持久化值不在预设表内则动态追加，避免改变既有行为。
+    private func selectChoice(_ key: ChoiceKey, value: String) {
+        guard let popup = choicePopups[key] else { return }
+        var options = Self.choiceTable[key] ?? []
+        var index = options.firstIndex { $0.value == value }
+        if index == nil {
+            options.append(ChoiceOption(title: value, value: value))
+            Self.choiceTable[key] = options
+            popup.addItem(withTitle: value)
+            index = options.count - 1
+        }
+        if let index = index {
+            popup.selectItem(at: index)
+        }
+    }
+
+    /// 表单行：左侧标题（固定宽度 160、右对齐）+ 右侧控件（下方可挂红色错误提示，4pt 间距）。
+    private func formRow(_ title: String, control: NSView, key: ChoiceKey? = nil) -> NSStackView {
+        let titleLabel = textLabel(title, font: SipTheme.Font.body, color: SipTheme.Color.textSecondary)
         titleLabel.alignment = .right
         titleLabel.widthAnchor.constraint(equalToConstant: 160).isActive = true
         titleLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -288,7 +615,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         controlStack.addArrangedSubview(control)
 
         if let key = key {
-            let errorLabel = textLabel("", size: 11, color: SipTheme.Color.danger)
+            let errorLabel = textLabel("", font: SipTheme.Font.caption, color: SipTheme.Color.danger)
             errorLabel.isHidden = true
             errorLabel.maximumNumberOfLines = 2
             errorLabel.lineBreakMode = .byWordWrapping
@@ -303,27 +630,60 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         return row
     }
 
-    /// 普通 Tab 容器：内容顶部对齐，内边距 16。
-    private func makePlainTab(_ stack: NSStackView) -> NSView {
-        let container = NSView()
-        container.wantsLayer = true
-        container.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
+    /// 分组卡片：surfaceCard + Radius.md + 1px 描边，组标题用 headline。
+    private func makeGroupCard(
+        _ title: String,
+        _ content: [NSView],
+        fillWidth: Bool = true,
+        spacing: CGFloat = SipTheme.Space.s3
+    ) -> NSView {
+        let card = NSView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.wantsLayer = true
+        card.layer?.cornerRadius = SipTheme.Radius.md
+        card.layer?.borderWidth = 1
+        card.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
+        card.layer?.borderColor = SipTheme.Color.separatorStrong.cgColor
 
-        container.addSubview(stack)
+        let stack = makeStack(orientation: .vertical, spacing: spacing, alignment: .leading)
+        if !title.isEmpty {
+            stack.addArrangedSubview(sectionHeader(title))
+        }
+        for view in content {
+            stack.addArrangedSubview(view)
+            if fillWidth {
+                view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
+        }
+        card.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 16),
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: SipTheme.Space.s4),
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: SipTheme.Space.s4),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -SipTheme.Space.s4),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -SipTheme.Space.s4),
         ])
-        return container
+        return card
     }
 
-    /// 可滚动 Tab 容器：内容放在 flipped 文档视图中，窗口缩小时仍可滚动查看。
+    @discardableResult
+    private func addGroupCard(
+        _ title: String,
+        _ content: [NSView],
+        to stack: NSStackView,
+        fillWidth: Bool = true,
+        spacing: CGFloat = SipTheme.Space.s3
+    ) -> NSView {
+        let card = makeGroupCard(title, content, fillWidth: fillWidth, spacing: spacing)
+        stack.addArrangedSubview(card)
+        card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        return card
+    }
+
+    /// 可滚动 Tab 容器：分组卡片置于 surfaceWindow 背景上，窗口缩小时仍可滚动查看。
     private func makeScrollTab(_ content: NSStackView) -> NSView {
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
+        container.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
 
         let scrollView = NSScrollView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
@@ -350,10 +710,10 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
             documentView.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
 
-            content.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 16),
-            content.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: 16),
-            content.trailingAnchor.constraint(equalTo: documentView.trailingAnchor, constant: -16),
-            content.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -16),
+            content.topAnchor.constraint(equalTo: documentView.topAnchor, constant: SipTheme.Space.s4),
+            content.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: SipTheme.Space.s4),
+            content.trailingAnchor.constraint(equalTo: documentView.trailingAnchor, constant: -SipTheme.Space.s4),
+            content.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -SipTheme.Space.s4),
         ])
         return container
     }
@@ -361,90 +721,56 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     // MARK: - Tab 1：节奏
 
     private func buildScheduleTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
-        stack.addArrangedSubview(sectionHeader("工作时段"))
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
 
-        stack.addArrangedSubview(formRow(
-            "上午开始（HH:mm）",
-            control: makeTextField(key: .settings(.scheduleStart), width: 110, placeholder: "08:30"),
-            key: .settings(.scheduleStart)
-        ))
-        stack.addArrangedSubview(formRow(
-            "午休开始（HH:mm）",
-            control: makeTextField(key: .settings(.scheduleLunchStart), width: 110, placeholder: "12:00"),
-            key: .settings(.scheduleLunchStart)
-        ))
-        stack.addArrangedSubview(formRow(
-            "下午开始（HH:mm）",
-            control: makeTextField(key: .settings(.scheduleAfternoonStart), width: 110, placeholder: "13:30"),
-            key: .settings(.scheduleAfternoonStart)
-        ))
-        stack.addArrangedSubview(formRow(
-            "下班（HH:mm）",
-            control: makeTextField(key: .settings(.scheduleEnd), width: 110, placeholder: "18:00"),
-            key: .settings(.scheduleEnd)
-        ))
-        let intervalRow = formRow(
-            "饮水间隔（分钟）",
-            control: makeTextField(key: .settings(.interval), width: 110),
-            key: .settings(.interval)
+        addGroupCard("工作时段", [
+            formRow("上午开始", control: makeChoicePopup(key: .scheduleStart, width: 130), key: .scheduleStart),
+            formRow("午休开始", control: makeChoicePopup(key: .scheduleLunchStart, width: 130), key: .scheduleLunchStart),
+            formRow("下午开始", control: makeChoicePopup(key: .scheduleAfternoonStart, width: 130), key: .scheduleAfternoonStart),
+            formRow("下班", control: makeChoicePopup(key: .scheduleEnd, width: 130), key: .scheduleEnd),
+            formRow("饮水间隔", control: makeChoicePopup(key: .interval, width: 130), key: .interval),
+        ], to: stack)
+
+        let checkpoints = textLabel("今日检查点数：—", font: SipTheme.Font.subhead)
+        let nextCheckpoint = textLabel(
+            "下一个检查点：—",
+            font: SipTheme.Font.caption,
+            color: SipTheme.Color.textSecondary
         )
-        stack.addArrangedSubview(intervalRow)
-        stack.setCustomSpacing(20, after: intervalRow)
-
-        stack.addArrangedSubview(sectionHeader("今日节奏（只读）"))
-        let checkpoints = textLabel("今日检查点数：—", size: 12)
-        let nextCheckpoint = textLabel("下一个检查点：—", size: 12, color: SipTheme.Color.textSecondary)
         self.checkpointsLabel = checkpoints
         self.nextCheckpointLabel = nextCheckpoint
-        stack.addArrangedSubview(checkpoints)
-        stack.addArrangedSubview(nextCheckpoint)
+        addGroupCard("今日节奏（只读）", [checkpoints, nextCheckpoint], to: stack, spacing: SipTheme.Space.s2)
 
-        stack.setCustomSpacing(18, after: nextCheckpoint)
         stack.addArrangedSubview(textLabel(
-            "时间使用 24 小时制 HH:mm；修改后点击右下角「保存」生效。",
-            size: 11,
+            "时间使用 24 小时制；修改后点击右下角「保存」生效。",
+            font: SipTheme.Font.caption,
             color: SipTheme.Color.textSecondary
         ))
-
         return makeScrollTab(stack)
     }
 
     // MARK: - Tab 2：目标
 
     private func buildGoalTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
-        stack.addArrangedSubview(sectionHeader("每日目标"))
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
 
-        stack.addArrangedSubview(formRow(
-            "每日目标（ml）",
-            control: makeTextField(key: .settings(.dailyGoalMl), width: 120),
-            key: .settings(.dailyGoalMl)
-        ))
-        stack.addArrangedSubview(formRow(
-            "杯容量（ml）",
-            control: makeTextField(key: .settings(.cupCapacityMl), width: 120),
-            key: .settings(.cupCapacityMl)
-        ))
-        let markRow = formRow(
-            "刻度（ml）",
-            control: makeTextField(key: .settings(.markMl), width: 120),
-            key: .settings(.markMl)
-        )
-        stack.addArrangedSubview(markRow)
-        stack.setCustomSpacing(20, after: markRow)
+        let markInfo = textLabel("刻度：—", font: SipTheme.Font.caption, color: SipTheme.Color.textSecondary)
+        self.markInfoLabel = markInfo
 
-        stack.addArrangedSubview(sectionHeader("快捷按钮"))
-        stack.addArrangedSubview(formRow(
-            "快捷按钮数值（逗号分隔）",
-            control: makeTextField(key: .settings(.quickAdd), width: 280, placeholder: "50,100,250,500"),
-            key: .settings(.quickAdd)
-        ))
-        stack.addArrangedSubview(textLabel(
-            "1–8 个整数，用英文逗号分隔，每个取值 1–2000 ml。",
-            size: 11,
-            color: SipTheme.Color.textSecondary
-        ))
+        addGroupCard("每日目标", [
+            formRow("每日目标", control: makeChoicePopup(key: .dailyGoalMl, width: 140), key: .dailyGoalMl),
+            formRow("杯容量", control: makeChoicePopup(key: .cupCapacityMl, width: 140), key: .cupCapacityMl),
+            formRow("刻度（自动）", control: markInfo),
+        ], to: stack)
+
+        addGroupCard("快捷按钮", [
+            formRow("快捷加水", control: makeChoicePopup(key: .quickAdd, width: 250), key: .quickAdd),
+            textLabel(
+                "选择一组常用加水量，刻度自动按杯容量 85% 计算。",
+                font: SipTheme.Font.caption,
+                color: SipTheme.Color.textSecondary
+            ),
+        ], to: stack, spacing: SipTheme.Space.s2)
 
         return makeScrollTab(stack)
     }
@@ -453,95 +779,66 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
 
     private func buildReminderTab() -> NSView {
         let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
-        stack.addArrangedSubview(sectionHeader("提醒方式"))
 
         let stylePopup = makePopup(kind: .style, titles: ["温和", "严格"], width: 130)
         self.stylePopup = stylePopup
-        stack.addArrangedSubview(formRow("提醒风格", control: stylePopup))
-
-        stack.addArrangedSubview(formRow(
-            "稍后间隔（分钟）",
-            control: makeTextField(key: .settings(.snoozeMinutes), width: 110),
-            key: .settings(.snoozeMinutes)
-        ))
-        stack.addArrangedSubview(formRow(
-            "稍后次数上限",
-            control: makeTextField(key: .settings(.snoozeLimit), width: 110),
-            key: .settings(.snoozeLimit)
-        ))
-        stack.addArrangedSubview(formRow(
-            "升级延迟（秒）",
-            control: makeTextField(key: .settings(.escalationDelaySeconds), width: 110),
-            key: .settings(.escalationDelaySeconds)
-        ))
-        stack.addArrangedSubview(formRow(
-            "严格模式日上限",
-            control: makeTextField(key: .settings(.strictDailyCap), width: 110),
-            key: .settings(.strictDailyCap)
-        ))
-        stack.addArrangedSubview(formRow(
-            "",
-            control: makeCheckbox(title: "合并同类提醒", kind: .mergeEnabled)
-        ))
 
         let soundPopup = makePopup(kind: .sound, titles: soundTitles, width: 120)
         self.soundPopup = soundPopup
-        let soundRow = makeStack(orientation: .horizontal, spacing: 12, alignment: .centerY)
+        let soundRow = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s3, alignment: .centerY)
         soundRow.addArrangedSubview(makeCheckbox(title: "开启提示音", kind: .soundEnabled))
         soundRow.addArrangedSubview(soundPopup)
-        stack.addArrangedSubview(formRow("提示音", control: soundRow))
 
-        stack.addArrangedSubview(formRow(
-            "",
-            control: makeCheckbox(title: "启用悬浮卡提醒", kind: .floatingCardEnabled)
-        ))
-        stack.addArrangedSubview(formRow(
-            "悬浮卡关闭静默（小时）",
-            control: makeTextField(key: .floatingCardSuppressHours, width: 110),
-            key: .floatingCardSuppressHours
-        ))
-        let preNoticeRow = formRow(
-            "",
-            control: makeCheckbox(title: "提前预告（提醒前先轻提示）", kind: .preNoticeEnabled)
-        )
-        stack.addArrangedSubview(preNoticeRow)
-        stack.setCustomSpacing(20, after: preNoticeRow)
+        addGroupCard("提醒方式", [
+            formRow("提醒风格", control: stylePopup),
+            formRow("稍后时长", control: makeChoicePopup(key: .snoozeMinutes, width: 130), key: .snoozeMinutes),
+            formRow("", control: makeCheckbox(title: "合并同类提醒", kind: .mergeEnabled)),
+            formRow("提示音", control: soundRow),
+            formRow("", control: makeCheckbox(title: "启用悬浮卡提醒", kind: .floatingCardEnabled)),
+        ], to: stack)
 
-        stack.addArrangedSubview(sectionHeader("护眼提醒"))
-        stack.addArrangedSubview(formRow(
-            "",
-            control: makeCheckbox(title: "启用护眼提醒", kind: .eyeRestEnabled)
-        ))
-        stack.addArrangedSubview(formRow(
-            "护眼间隔（分钟）",
-            control: makeTextField(key: .settings(.eyeRestInterval), width: 110),
-            key: .settings(.eyeRestInterval)
-        ))
-        let eyeRestDurationRow = formRow(
-            "护眼时长（秒）",
-            control: makeTextField(key: .eyeRestDuration, width: 110),
-            key: .eyeRestDuration
-        )
-        stack.addArrangedSubview(eyeRestDurationRow)
-        stack.setCustomSpacing(20, after: eyeRestDurationRow)
+        addGroupCard("护眼提醒", [
+            formRow("", control: makeCheckbox(title: "启用护眼提醒", kind: .eyeRestEnabled)),
+            formRow("护眼间隔", control: makeChoicePopup(key: .eyeRestInterval, width: 130), key: .eyeRestInterval),
+        ], to: stack, spacing: SipTheme.Space.s2)
 
-        stack.addArrangedSubview(sectionHeader("起身提醒"))
-        stack.addArrangedSubview(formRow(
-            "",
-            control: makeCheckbox(title: "启用起身提醒", kind: .standUpEnabled)
-        ))
-        stack.addArrangedSubview(formRow(
-            "起身间隔（分钟）",
-            control: makeTextField(key: .settings(.standUpInterval), width: 110),
-            key: .settings(.standUpInterval)
-        ))
-        stack.addArrangedSubview(formRow(
-            "起身时长（秒）",
-            control: makeTextField(key: .standUpDuration, width: 110),
-            key: .standUpDuration
-        ))
+        addGroupCard("起身提醒", [
+            formRow("", control: makeCheckbox(title: "启用起身提醒", kind: .standUpEnabled)),
+            formRow("起身间隔", control: makeChoicePopup(key: .standUpInterval, width: 130), key: .standUpInterval),
+        ], to: stack, spacing: SipTheme.Space.s2)
+
+        // 高级选项折叠：默认收起，首屏只保留核心项
+        let disclosure = NSButton(title: "高级选项", target: self, action: #selector(toggleAdvancedOptions(_:)))
+        disclosure.setButtonType(.toggle)
+        disclosure.bezelStyle = .roundedDisclosure
+        disclosure.state = .off
+        disclosure.font = SipTheme.Font.bodyMedium
+        disclosure.translatesAutoresizingMaskIntoConstraints = false
+        self.advancedDisclosure = disclosure
+        stack.addArrangedSubview(disclosure)
+
+        let advancedCard = makeGroupCard("低频与进阶参数", [
+            formRow("稍后次数上限", control: makeChoicePopup(key: .snoozeLimit, width: 130), key: .snoozeLimit),
+            formRow("升级延迟", control: makeChoicePopup(key: .escalationDelaySeconds, width: 130), key: .escalationDelaySeconds),
+            formRow("严格模式日上限", control: makeChoicePopup(key: .strictDailyCap, width: 130), key: .strictDailyCap),
+            formRow("悬浮卡静默时长", control: makeChoicePopup(key: .floatingCardSuppressHours, width: 130), key: .floatingCardSuppressHours),
+            formRow("护眼时长", control: makeChoicePopup(key: .eyeRestDuration, width: 130), key: .eyeRestDuration),
+            formRow("起身时长", control: makeChoicePopup(key: .standUpDuration, width: 130), key: .standUpDuration),
+            formRow("", control: makeCheckbox(title: "提前预告（提醒前先轻提示）", kind: .preNoticeEnabled)),
+        ], spacing: SipTheme.Space.s3)
+        advancedCard.isHidden = true
+        self.advancedSection = advancedCard
+        stack.addArrangedSubview(advancedCard)
+        advancedCard.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         return makeScrollTab(stack)
+    }
+
+    @objc private func toggleAdvancedOptions(_ sender: NSButton) {
+        // 以 isHidden 为唯一事实源，避免不同 buttonType / bezelStyle 的状态切换差异
+        let shouldShow = advancedSection?.isHidden ?? false
+        advancedSection?.isHidden = !shouldShow
+        sender.state = shouldShow ? .on : .off
     }
 
     // MARK: - Tab：健康提醒（11 类 + 强弹窗规则）
@@ -586,10 +883,10 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     }
 
     private func buildWellnessTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
 
         // 表头说明条
-        let hint = NSTextField(wrappingLabelWithString: "强弹窗默认只开喝水 / 护眼 / 起身三类，两次全屏之间至少间隔 20–45 分钟；其余类型可在下方逐项开启并自定义间隔。")
+        let hint = NSTextField(wrappingLabelWithString: "强弹窗默认只开喝水 / 护眼 / 起身三类，两次全屏之间至少间隔 20–45 分钟；其余类型可在下方逐项开启并选择间隔。")
         hint.font = SipTheme.Font.caption
         hint.textColor = SipTheme.Color.textSecondary
         hint.maximumNumberOfLines = 2
@@ -606,39 +903,24 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             hint.leadingAnchor.constraint(equalTo: hintBox.leadingAnchor, constant: SipTheme.Space.s3),
             hint.trailingAnchor.constraint(equalTo: hintBox.trailingAnchor, constant: -SipTheme.Space.s3),
         ])
-        stack.addArrangedSubview(hintBox)
-        hintBox.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-
-        stack.addArrangedSubview(sectionHeader("全屏强弹窗（A 级）"))
-        stack.addArrangedSubview(formRow(
-            "",
-            control: makeCheckbox(title: "启用全屏强弹窗（默认只开喝水 / 起身 / 护眼）", kind: .strongPopupsEnabled)
-        ))
-        stack.addArrangedSubview(formRow(
-            "最小间隔（分钟）",
-            control: makeTextField(key: .settings(.strongPopupMinInterval), width: 110),
-            key: .settings(.strongPopupMinInterval)
-        ))
-        stack.addArrangedSubview(formRow(
-            "",
-            control: makeCheckbox(title: "会议 / 演示时自动抑制", kind: .suppressDuringMeetings)
-        ))
-        stack.addArrangedSubview(formRow(
-            "",
-            control: makeCheckbox(title: "专注时自动抑制（专注会话 / IDE 前台）", kind: .suppressDuringFocus)
-        ))
 
         let silenceButton = SipButton.make("静默 2 小时", style: .secondary, target: self, action: #selector(silenceTwoHoursFromSettings))
         let resumeButton = SipButton.make("恢复静默", style: .ghost, target: self, action: #selector(resumeSilenceFromSettings))
         let silenceRow = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s2, alignment: .centerY)
         silenceRow.addArrangedSubview(silenceButton)
         silenceRow.addArrangedSubview(resumeButton)
-        stack.addArrangedSubview(formRow("一键静默", control: silenceRow))
-        stack.setCustomSpacing(SipTheme.Space.s5, after: stack.arrangedSubviews.last!)
 
-        stack.addArrangedSubview(sectionHeader("提醒类型（11 类，可独立开关与设置间隔）"))
+        addGroupCard("全屏强弹窗（A 级）", [
+            hintBox,
+            formRow("", control: makeCheckbox(title: "启用全屏强弹窗（默认只开喝水 / 起身 / 护眼）", kind: .strongPopupsEnabled)),
+            formRow("最小间隔", control: makeChoicePopup(key: .strongPopupMinInterval, width: 120), key: .strongPopupMinInterval),
+            formRow("", control: makeCheckbox(title: "会议 / 演示时自动抑制", kind: .suppressDuringMeetings)),
+            formRow("", control: makeCheckbox(title: "专注时自动抑制（专注会话 / IDE 前台）", kind: .suppressDuringFocus)),
+            formRow("一键静默", control: silenceRow),
+        ], to: stack)
 
         let defaults = TaskReminderConfig.defaults()
+        var taskRows: [NSView] = []
         for (taskID, name) in Self.wellnessTaskOrder {
             let tier = defaults[taskID]?.tier ?? .gentle
 
@@ -649,7 +931,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
             row.addArrangedSubview(icon)
 
-            let nameLabel = textLabel(name, size: 13)
+            let nameLabel = textLabel(name, font: SipTheme.Font.body)
             nameLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
             nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             row.addArrangedSubview(nameLabel)
@@ -662,11 +944,10 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
 
             row.addArrangedSubview(makeSpacerForRow())
 
-            let intervalField = makeTextField(key: .taskInterval(taskID), width: 56)
-            intervalField.alignment = .right
-            intervalField.font = SipTheme.Font.number(13)
-            row.addArrangedSubview(intervalField)
-            row.addArrangedSubview(textLabel("分钟", size: 11, color: SipTheme.Color.textSecondary))
+            let intervalPopup = makeChoicePopup(key: .taskInterval(taskID), width: 96)
+            intervalPopup.font = SipTheme.Font.subhead
+            row.addArrangedSubview(intervalPopup)
+            row.addArrangedSubview(textLabel("分钟", font: SipTheme.Font.caption, color: SipTheme.Color.textSecondary))
 
             let enabled = makeCheckbox(title: "", kind: .taskEnabled(taskID))
             enabled.setAccessibilityLabel("\(name) 启用")
@@ -685,11 +966,11 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
                 row.bottomAnchor.constraint(equalTo: container.bottomAnchor),
                 container.heightAnchor.constraint(equalToConstant: 44),
             ])
-            stack.addArrangedSubview(container)
-            container.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             wellnessRowContainers[taskID] = container
+            taskRows.append(container)
         }
 
+        addGroupCard("提醒类型（11 类，可独立开关与设置间隔）", taskRows, to: stack, spacing: SipTheme.Space.s2)
         return makeScrollTab(stack)
     }
 
@@ -704,35 +985,34 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     // MARK: - Tab 4：数据
 
     private func buildDataTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
-        stack.addArrangedSubview(sectionHeader("历史记录"))
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
 
         let histVC = HistoryView(model: model)
         historyController = histVC
         let histView = histVC.view
         histView.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(histView)
         histView.heightAnchor.constraint(equalToConstant: 360).isActive = true
-        histView.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        addGroupCard("历史记录", [histView], to: stack)
 
-        stack.addArrangedSubview(sectionHeader("导入 / 导出"))
         let exportRow = makeStack(orientation: .horizontal, spacing: 8, alignment: .centerY)
         exportRow.addArrangedSubview(makeButton("导出 JSON", action: #selector(exportJSONClicked)))
         exportRow.addArrangedSubview(makeButton("导出 CSV", action: #selector(exportCSVClicked)))
         exportRow.addArrangedSubview(makeButton("导入 JSON", action: #selector(importJSONClicked)))
-        stack.addArrangedSubview(exportRow)
 
         let manageRow = makeStack(orientation: .horizontal, spacing: 8, alignment: .centerY)
         manageRow.addArrangedSubview(makeButton("在 Finder 中显示数据目录", action: #selector(revealDataClicked)))
         manageRow.addArrangedSubview(makeButton("清空全部数据", action: #selector(clearAllDataClicked)))
         manageRow.addArrangedSubview(makeButton("查看隐私说明", action: #selector(openPrivacyClicked)))
-        stack.addArrangedSubview(manageRow)
 
-        stack.addArrangedSubview(textLabel(
-            "所有数据仅保存在本机；导出/导入文件由你自行保管。",
-            size: 11,
-            color: SipTheme.Color.textSecondary
-        ))
+        addGroupCard("导入 / 导出", [
+            exportRow,
+            manageRow,
+            textLabel(
+                "所有数据仅保存在本机；导出/导入文件由你自行保管。",
+                font: SipTheme.Font.caption,
+                color: SipTheme.Color.textSecondary
+            ),
+        ], to: stack, fillWidth: false, spacing: SipTheme.Space.s3)
 
         return makeScrollTab(stack)
     }
@@ -740,54 +1020,48 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     // MARK: - Tab 5：通用
 
     private func buildGeneralTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
-        stack.addArrangedSubview(sectionHeader("通用"))
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
 
-        stack.addArrangedSubview(formRow(
-            "",
-            control: makeCheckbox(title: "显示 Dock 图标", kind: .showDockIcon)
-        ))
-        stack.addArrangedSubview(formRow(
-            "",
-            control: makeCheckbox(title: "登录时启动", kind: .launchAtLogin)
-        ))
-        let launchStatus = textLabel("登录项状态：—", size: 11, color: SipTheme.Color.textSecondary)
+        let launchStatus = textLabel(
+            "登录项状态：—",
+            font: SipTheme.Font.caption,
+            color: SipTheme.Color.textSecondary
+        )
         self.launchAtLoginStatusLabel = launchStatus
-        stack.addArrangedSubview(formRow("", control: launchStatus))
 
         let retentionPopup = makePopup(kind: .retention, titles: retentionTitles, width: 120)
         self.retentionPopup = retentionPopup
-        stack.addArrangedSubview(formRow("数据保留", control: retentionPopup))
 
         let actionRow = makeStack(orientation: .horizontal, spacing: 8, alignment: .centerY)
         actionRow.addArrangedSubview(makeButton("重新打开引导", action: #selector(openOnboardingClicked)))
         actionRow.addArrangedSubview(makeButton("复制诊断信息", action: #selector(copyDiagnosticsClicked)))
         actionRow.addArrangedSubview(makeButton("检查更新", action: #selector(openReleasePageClicked)))
-        stack.addArrangedSubview(actionRow)
-        stack.setCustomSpacing(20, after: actionRow)
 
-        stack.addArrangedSubview(sectionHeader("通知权限"))
-        let notifLabel = textLabel("通知权限：—", size: 12)
+        addGroupCard("通用", [
+            formRow("", control: makeCheckbox(title: "显示 Dock 图标", kind: .showDockIcon)),
+            formRow("", control: makeCheckbox(title: "登录时启动", kind: .launchAtLogin)),
+            formRow("", control: launchStatus),
+            formRow("数据保留", control: retentionPopup),
+            actionRow,
+        ], to: stack, fillWidth: false)
+
+        let notifLabel = textLabel("通知权限：—", font: SipTheme.Font.subhead)
         self.notificationStatusLabel = notifLabel
-        stack.addArrangedSubview(notifLabel)
-
-        let notifRow = makeStack(orientation: .horizontal, spacing: 8, alignment: .centerY)
         let requestButton = makeButton("请求通知权限", action: #selector(requestNotificationClicked))
         let settingsButton = makeButton("去系统设置", action: #selector(openNotificationSettingsClicked))
         self.requestNotificationButton = requestButton
         self.openNotificationSettingsButton = settingsButton
+        let notifRow = makeStack(orientation: .horizontal, spacing: 8, alignment: .centerY)
         notifRow.addArrangedSubview(requestButton)
         notifRow.addArrangedSubview(settingsButton)
-        stack.addArrangedSubview(notifRow)
+        addGroupCard("通知权限", [notifLabel, notifRow], to: stack, fillWidth: false, spacing: SipTheme.Space.s2)
 
-        stack.addArrangedSubview(sectionHeader("诊断信息"))
         let diagVC = DiagnosticsView(model: model)
         diagnosticsController = diagVC
         let diagView = diagVC.view
         diagView.translatesAutoresizingMaskIntoConstraints = false
-        stack.addArrangedSubview(diagView)
         diagView.heightAnchor.constraint(equalToConstant: 480).isActive = true
-        diagView.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        addGroupCard("诊断信息", [diagView], to: stack)
 
         return makeScrollTab(stack)
     }
@@ -804,8 +1078,8 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         model.settingsPublisher
             .sink { [weak self] _ in
                 guard let self = self else { return }
-                // 仅在没有未保存编辑（含解析中的非法输入）时跟随外部设置刷新
-                if self.draft == self.lastLoadedSettings && self.parseErrors.isEmpty {
+                // 仅在没有未保存编辑时跟随外部设置刷新
+                if self.draft == self.lastLoadedSettings {
                     self.reloadFromSettings()
                 }
             }
@@ -827,35 +1101,45 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     // MARK: - 载入 / 刷新控件
 
     private func reloadFromSettings() {
-        draft = model.settings
-        lastLoadedSettings = model.settings
-        parseErrors.removeAll()
+        var loaded = model.settings
+        loaded.goal.markMl = autoMarkMl(for: loaded.goal.cupCapacityMl)
+        draft = loaded
+        lastLoadedSettings = loaded
         refreshControls()
         revalidate()
     }
 
+    private func currentChoiceValue(_ key: ChoiceKey) -> String {
+        switch key {
+        case .scheduleStart: return draft.schedule.startHHmm
+        case .scheduleLunchStart: return draft.schedule.lunchStartHHmm
+        case .scheduleAfternoonStart: return draft.schedule.afternoonStartHHmm
+        case .scheduleEnd: return draft.schedule.endHHmm
+        case .interval: return String(draft.schedule.intervalMinutes)
+        case .dailyGoalMl: return String(draft.goal.dailyGoalMl)
+        case .cupCapacityMl: return String(draft.goal.cupCapacityMl)
+        case .quickAdd: return draft.goal.quickAddMl.map(String.init).joined(separator: ",")
+        case .snoozeMinutes: return String(draft.reminder.snoozeMinutes)
+        case .snoozeLimit: return String(draft.reminder.snoozeLimit)
+        case .escalationDelaySeconds: return String(draft.reminder.escalationDelaySeconds)
+        case .strictDailyCap: return String(draft.reminder.strictDailyCap)
+        case .floatingCardSuppressHours: return String(draft.reminder.floatingCardSuppressHours)
+        case .eyeRestInterval: return String(draft.reminder.eyeRestIntervalMinutes)
+        case .eyeRestDuration: return String(draft.reminder.eyeRestDurationSeconds)
+        case .standUpInterval: return String(draft.reminder.standUpIntervalMinutes)
+        case .standUpDuration: return String(draft.reminder.standUpDurationSeconds)
+        case .strongPopupMinInterval: return String(draft.reminder.strongPopupMinIntervalMinutes)
+        case .taskInterval(let taskID):
+            return String(draft.reminder.taskConfigs[taskID]?.intervalMinutes ?? 60)
+        }
+    }
+
     private func refreshControls() {
-        // 文本输入框
-        textFields[.settings(.scheduleStart)]?.stringValue = draft.schedule.startHHmm
-        textFields[.settings(.scheduleLunchStart)]?.stringValue = draft.schedule.lunchStartHHmm
-        textFields[.settings(.scheduleAfternoonStart)]?.stringValue = draft.schedule.afternoonStartHHmm
-        textFields[.settings(.scheduleEnd)]?.stringValue = draft.schedule.endHHmm
-        textFields[.settings(.interval)]?.stringValue = String(draft.schedule.intervalMinutes)
-
-        textFields[.settings(.dailyGoalMl)]?.stringValue = String(draft.goal.dailyGoalMl)
-        textFields[.settings(.cupCapacityMl)]?.stringValue = String(draft.goal.cupCapacityMl)
-        textFields[.settings(.markMl)]?.stringValue = String(draft.goal.markMl)
-        textFields[.settings(.quickAdd)]?.stringValue = draft.goal.quickAddMl.map(String.init).joined(separator: ",")
-
-        textFields[.settings(.snoozeMinutes)]?.stringValue = String(draft.reminder.snoozeMinutes)
-        textFields[.settings(.snoozeLimit)]?.stringValue = String(draft.reminder.snoozeLimit)
-        textFields[.settings(.escalationDelaySeconds)]?.stringValue = String(draft.reminder.escalationDelaySeconds)
-        textFields[.settings(.strictDailyCap)]?.stringValue = String(draft.reminder.strictDailyCap)
-        textFields[.floatingCardSuppressHours]?.stringValue = String(draft.reminder.floatingCardSuppressHours)
-        textFields[.settings(.eyeRestInterval)]?.stringValue = String(draft.reminder.eyeRestIntervalMinutes)
-        textFields[.eyeRestDuration]?.stringValue = String(draft.reminder.eyeRestDurationSeconds)
-        textFields[.settings(.standUpInterval)]?.stringValue = String(draft.reminder.standUpIntervalMinutes)
-        textFields[.standUpDuration]?.stringValue = String(draft.reminder.standUpDurationSeconds)
+        // 全部预设下拉
+        for (key, _) in choicePopups {
+            selectChoice(key, value: currentChoiceValue(key))
+        }
+        markInfoLabel?.stringValue = "\(draft.goal.markMl) ml（杯容量 85%）"
 
         // 复选框
         checkboxes[.showDockIcon]?.state = draft.general.showDockIcon ? .on : .off
@@ -867,10 +1151,8 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         checkboxes[.standUpEnabled]?.state = draft.reminder.standUpEnabled ? .on : .off
 
         // v2：健康提醒 Tab
-        textFields[.settings(.strongPopupMinInterval)]?.stringValue = String(draft.reminder.strongPopupMinIntervalMinutes)
         for (taskID, _) in Self.wellnessTaskOrder {
             let cfg = draft.reminder.taskConfigs[taskID]
-            textFields[.taskInterval(taskID)]?.stringValue = String(cfg?.intervalMinutes ?? 0)
             checkboxes[.taskEnabled(taskID)]?.state = (cfg?.enabled ?? false) ? .on : .off
             checkboxes[.taskStrongPopup(taskID)]?.state = draft.reminder.strongPopupTaskIDs.contains(taskID) ? .on : .off
             wellnessRowContainers[taskID]?.alphaValue = (cfg?.enabled ?? false) ? 1.0 : 0.55
@@ -884,10 +1166,20 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         soundPopup?.selectItem(at: soundNames.firstIndex(of: draft.reminder.soundName) ?? 0)
         retentionPopup?.selectItem(at: retentionValues.firstIndex(of: draft.general.retentionDays) ?? 0)
 
+        updatePresetHighlight()
         // 只读状态行
         updateProgressInfo(model.progress)
         updateLaunchAtLoginRow()
         updateNotificationRow()
+    }
+
+    private func updatePresetHighlight() {
+        for (kind, button) in presetButtons {
+            var expected = model.settings
+            kind.apply(to: &expected)
+            expected.goal.markMl = autoMarkMl(for: expected.goal.cupCapacityMl)
+            button.isSelected = (draft == expected)
+        }
     }
 
     private func updateProgressInfo(_ snapshot: ProgressSnapshot) {
@@ -927,15 +1219,14 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     // MARK: - 实时校验
 
     private func revalidate() {
-        var errors: [ControlKey: String] = [:]
-        for (field, message) in SettingsValidator.validate(draft) {
-            errors[.settings(field)] = message
+        let validationErrors = SettingsValidator.validate(draft)
+        var errors: [ChoiceKey: String] = [:]
+        for (field, message) in validationErrors {
+            if let key = ChoiceKey(field: field) {
+                errors[key] = message
+            }
         }
-        // 解析失败优先展示（此时 draft 尚未更新）
-        for (key, message) in parseErrors {
-            errors[key] = message
-        }
-        if let taskIntervalError = errors[.settings(.taskInterval)] {
+        if let taskIntervalError = validationErrors[.taskInterval] {
             for (taskID, _) in Self.wellnessTaskOrder {
                 errors[.taskInterval(taskID)] = taskIntervalError
             }
@@ -950,118 +1241,33 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
                 label.isHidden = true
             }
         }
-        for (key, field) in textFields {
-            field.textColor = errors[key] != nil ? SipTheme.Color.danger : SipTheme.Color.textPrimary
+        for (key, popup) in choicePopups {
+            popup.contentTintColor = errors[key] != nil ? SipTheme.Color.danger : SipTheme.Color.textPrimary
         }
         saveButton?.isEnabled = errors.isEmpty
     }
 
-    // MARK: - 文本输入处理
+    // MARK: - 预设 / 复选框 / 下拉处理
 
-    func controlTextDidChange(_ obj: Notification) {
-        guard let field = obj.object as? NSTextField else { return }
-        handleTextChange(for: field)
-    }
-
-    @objc private func textFieldAction(_ sender: NSTextField) {
-        handleTextChange(for: sender)
-    }
-
-    private func handleTextChange(for field: NSTextField) {
-        guard let key = textFieldKeys[ObjectIdentifier(field)] else { return }
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        switch key {
-        case .settings(.scheduleStart):
-            parseTime(text, key: key) { draft.schedule.startMinute = $0 }
-        case .settings(.scheduleLunchStart):
-            parseTime(text, key: key) { draft.schedule.lunchStartMinute = $0 }
-        case .settings(.scheduleAfternoonStart):
-            parseTime(text, key: key) { draft.schedule.afternoonStartMinute = $0 }
-        case .settings(.scheduleEnd):
-            parseTime(text, key: key) { draft.schedule.endMinute = $0 }
-        case .settings(.interval):
-            parseInt(text, key: key) { draft.schedule.intervalMinutes = $0 }
-        case .settings(.dailyGoalMl):
-            parseInt(text, key: key) { draft.goal.dailyGoalMl = $0 }
-        case .settings(.cupCapacityMl):
-            parseInt(text, key: key) { draft.goal.cupCapacityMl = $0 }
-        case .settings(.markMl):
-            parseInt(text, key: key) { draft.goal.markMl = $0 }
-        case .settings(.quickAdd):
-            parseQuickAdd(text, key: key)
-        case .settings(.snoozeMinutes):
-            parseInt(text, key: key) { draft.reminder.snoozeMinutes = $0 }
-        case .settings(.snoozeLimit):
-            parseInt(text, key: key) { draft.reminder.snoozeLimit = $0 }
-        case .settings(.escalationDelaySeconds):
-            parseInt(text, key: key) { draft.reminder.escalationDelaySeconds = $0 }
-        case .settings(.strictDailyCap):
-            parseInt(text, key: key) { draft.reminder.strictDailyCap = $0 }
-        case .settings(.eyeRestInterval):
-            parseInt(text, key: key) { draft.reminder.eyeRestIntervalMinutes = $0 }
-        case .eyeRestDuration:
-            parseInt(text, key: key) { draft.reminder.eyeRestDurationSeconds = $0 }
-        case .settings(.standUpInterval):
-            parseInt(text, key: key) { draft.reminder.standUpIntervalMinutes = $0 }
-        case .standUpDuration:
-            parseInt(text, key: key) { draft.reminder.standUpDurationSeconds = $0 }
-        case .floatingCardSuppressHours:
-            parseInt(text, key: key) { draft.reminder.floatingCardSuppressHours = $0 }
-        case .settings(.strongPopupMinInterval):
-            parseInt(text, key: key) { draft.reminder.strongPopupMinIntervalMinutes = $0 }
-        case .taskInterval(let taskID):
-            parseInt(text, key: key) { value in
-                guard var config = draft.reminder.taskConfigs[taskID] else { return }
-                config.intervalMinutes = value
-                draft.reminder.taskConfigs[taskID] = config
-            }
-        case .settings(.idleThresholdMinutes), .settings(.taskInterval):
-            break
-        }
-
+    @objc private func presetClicked(_ sender: NSButton) {
+        guard let kind = presetButtons.first(where: { $0.value === sender })?.key else { return }
+        var candidate = model.settings
+        kind.apply(to: &candidate)
+        candidate.goal.markMl = autoMarkMl(for: candidate.goal.cupCapacityMl)
+        draft = candidate
+        refreshControls()
         revalidate()
-    }
 
-    private func parseTime(_ text: String, key: ControlKey, assign: (Int) -> Void) {
-        guard let minute = MinuteOfDay(hhmm: text) else {
-            parseErrors[key] = "请输入 HH:mm 格式的时间，如 08:30"
+        guard model.saveSettings(draft) else {
+            revalidate()
+            saveMessageLabel?.stringValue = "预设未生效：请稍后重试"
+            saveMessageLabel?.textColor = SipTheme.Color.danger
             return
         }
-        parseErrors.removeValue(forKey: key)
-        assign(minute.value)
+        reloadFromSettings()
+        saveMessageLabel?.stringValue = "已应用「\(kind.title)」预设并保存"
+        saveMessageLabel?.textColor = SipTheme.Color.textSecondary
     }
-
-    private func parseInt(_ text: String, key: ControlKey, assign: (Int) -> Void) {
-        guard let value = Int(text) else {
-            parseErrors[key] = "请输入整数"
-            return
-        }
-        parseErrors.removeValue(forKey: key)
-        assign(value)
-    }
-
-    private func parseQuickAdd(_ text: String, key: ControlKey) {
-        let normalized = text.replacingOccurrences(of: "，", with: ",")
-        let parts = normalized.split(separator: ",", omittingEmptySubsequences: false)
-        var values: [Int] = []
-        for part in parts {
-            let token = part.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let value = Int(token) else {
-                parseErrors[key] = "请输入逗号分隔的整数，如 50,100,250,500"
-                return
-            }
-            values.append(value)
-        }
-        guard !values.isEmpty else {
-            parseErrors[key] = "请输入逗号分隔的整数，如 50,100,250,500"
-            return
-        }
-        parseErrors.removeValue(forKey: key)
-        draft.goal.quickAddMl = values
-    }
-
-    // MARK: - 复选框 / 下拉处理
 
     @objc private func toggleChanged(_ sender: NSButton) {
         guard let kind = toggleKinds[ObjectIdentifier(sender)] else { return }
@@ -1123,27 +1329,86 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             }
         }
 
+        updatePresetHighlight()
         revalidate()
     }
 
     @objc private func popupChanged(_ sender: NSPopUpButton) {
-        guard let kind = popupKinds[ObjectIdentifier(sender)] else { return }
-        let index = sender.indexOfSelectedItem
-
-        switch kind {
-        case .style:
-            draft.reminder.style = index == 1 ? .strict : .gentle
-        case .sound:
-            if index >= 0 && index < soundNames.count {
-                draft.reminder.soundName = soundNames[index]
+        let oid = ObjectIdentifier(sender)
+        if let kind = popupKinds[oid] {
+            let index = sender.indexOfSelectedItem
+            switch kind {
+            case .style:
+                draft.reminder.style = index == 1 ? .strict : .gentle
+            case .sound:
+                if index >= 0 && index < soundNames.count {
+                    draft.reminder.soundName = soundNames[index]
+                }
+            case .retention:
+                if index >= 0 && index < retentionValues.count {
+                    draft.general.retentionDays = retentionValues[index]
+                }
             }
-        case .retention:
-            if index >= 0 && index < retentionValues.count {
-                draft.general.retentionDays = retentionValues[index]
-            }
+        } else if let key = choiceKinds[oid],
+                  let options = Self.choiceTable[key],
+                  sender.indexOfSelectedItem >= 0,
+                  sender.indexOfSelectedItem < options.count {
+            applyChoice(key, value: options[sender.indexOfSelectedItem].value)
         }
 
+        updatePresetHighlight()
         revalidate()
+    }
+
+    private func applyChoice(_ key: ChoiceKey, value: String) {
+        switch key {
+        case .scheduleStart:
+            if let minute = MinuteOfDay(hhmm: value) { draft.schedule.startMinute = minute.value }
+        case .scheduleLunchStart:
+            if let minute = MinuteOfDay(hhmm: value) { draft.schedule.lunchStartMinute = minute.value }
+        case .scheduleAfternoonStart:
+            if let minute = MinuteOfDay(hhmm: value) { draft.schedule.afternoonStartMinute = minute.value }
+        case .scheduleEnd:
+            if let minute = MinuteOfDay(hhmm: value) { draft.schedule.endMinute = minute.value }
+        case .interval:
+            if let v = Int(value) { draft.schedule.intervalMinutes = v }
+        case .dailyGoalMl:
+            if let v = Int(value) { draft.goal.dailyGoalMl = v }
+        case .cupCapacityMl:
+            if let v = Int(value) {
+                draft.goal.cupCapacityMl = v
+                draft.goal.markMl = autoMarkMl(for: v)
+                markInfoLabel?.stringValue = "\(draft.goal.markMl) ml（杯容量 85%）"
+            }
+        case .quickAdd:
+            let values = value.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            if !values.isEmpty { draft.goal.quickAddMl = values }
+        case .snoozeMinutes:
+            if let v = Int(value) { draft.reminder.snoozeMinutes = v }
+        case .snoozeLimit:
+            if let v = Int(value) { draft.reminder.snoozeLimit = v }
+        case .escalationDelaySeconds:
+            if let v = Int(value) { draft.reminder.escalationDelaySeconds = v }
+        case .strictDailyCap:
+            if let v = Int(value) { draft.reminder.strictDailyCap = v }
+        case .floatingCardSuppressHours:
+            if let v = Int(value) { draft.reminder.floatingCardSuppressHours = v }
+        case .eyeRestInterval:
+            if let v = Int(value) { draft.reminder.eyeRestIntervalMinutes = v }
+        case .eyeRestDuration:
+            if let v = Int(value) { draft.reminder.eyeRestDurationSeconds = v }
+        case .standUpInterval:
+            if let v = Int(value) { draft.reminder.standUpIntervalMinutes = v }
+        case .standUpDuration:
+            if let v = Int(value) { draft.reminder.standUpDurationSeconds = v }
+        case .strongPopupMinInterval:
+            if let v = Int(value) { draft.reminder.strongPopupMinIntervalMinutes = v }
+        case .taskInterval(let taskID):
+            if let v = Int(value), var config = draft.reminder.taskConfigs[taskID] {
+                config.intervalMinutes = v
+                draft.reminder.taskConfigs[taskID] = config
+            }
+        }
     }
 
     // MARK: - 底部按钮
@@ -1163,8 +1428,9 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         model.resumeSilence()
     }
 
-    @objc private func saveClicked() {        // 存在解析错误时 draft 仍是旧值，必须拦住，避免把旧值当新值保存
-        guard parseErrors.isEmpty else {
+    @objc private func saveClicked() {
+        // 保存前显式执行校验器，保证 draft 合法（下拉天然合法，无解析错误）
+        guard SettingsValidator.validate(draft).isEmpty else {
             revalidate()
             saveMessageLabel?.stringValue = "未保存：请修正标红项"
             saveMessageLabel?.textColor = SipTheme.Color.danger

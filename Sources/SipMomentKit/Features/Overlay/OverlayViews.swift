@@ -132,7 +132,7 @@ final class LongPressSkipControl: NSView {
         layer?.borderWidth = 1
 
         titleLabel.stringValue = idleText
-        titleLabel.font = SipTheme.Font.bodyMedium
+        titleLabel.font = SipTheme.Font.overlayLongPress
         titleLabel.textColor = SipTheme.Color.textOnOverlay
         titleLabel.alignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -297,7 +297,7 @@ final class FullScreenBreakView: NSView {
 
         // 标题
         headlineLabel.stringValue = request.headline
-        headlineLabel.font = SipTheme.Font.title1
+        headlineLabel.font = SipTheme.Font.overlayTitle
         headlineLabel.textColor = SipTheme.Color.textOnOverlay
         headlineLabel.alignment = .center
         headlineLabel.maximumNumberOfLines = 0
@@ -305,7 +305,7 @@ final class FullScreenBreakView: NSView {
 
         // 说明文字
         detailLabel.stringValue = request.detail
-        detailLabel.font = SipTheme.Font.bodyLarge
+        detailLabel.font = SipTheme.Font.overlayDetail
         detailLabel.textColor = SipTheme.Color.textOnOverlaySecondary
         detailLabel.alignment = .center
         detailLabel.maximumNumberOfLines = 0
@@ -313,12 +313,12 @@ final class FullScreenBreakView: NSView {
         detailLabel.isHidden = request.detail.isEmpty
 
         // 倒计时数字
-        countdownLabel.font = SipTheme.Font.display
+        countdownLabel.font = SipTheme.Font.overlayDisplay
         countdownLabel.textColor = SipTheme.Color.textOnOverlay
         countdownLabel.alignment = .center
 
         // 解锁提示
-        unlockHintLabel.font = SipTheme.Font.buttonLarge
+        unlockHintLabel.font = SipTheme.Font.overlayHint
         unlockHintLabel.textColor = SipTheme.Color.textOnOverlaySecondary
         unlockHintLabel.alignment = .center
 
@@ -327,7 +327,7 @@ final class FullScreenBreakView: NSView {
         confirmButton.bezelStyle = .rounded
         confirmButton.controlSize = .large
         confirmButton.bezelColor = SipTheme.Color.brand
-        confirmButton.font = SipTheme.Font.buttonLarge
+        confirmButton.font = SipTheme.Font.overlayButton
         confirmButton.target = self
         confirmButton.action = #selector(confirmAction)
         confirmButton.setAccessibilityLabel(confirmButton.title)
@@ -336,7 +336,7 @@ final class FullScreenBreakView: NSView {
         snoozeButton.title = request.snoozeButtonTitle ?? "稍后 \(request.snoozeMinutes) 分钟"
         snoozeButton.bezelStyle = .rounded
         snoozeButton.controlSize = .large
-        snoozeButton.font = SipTheme.Font.buttonLarge
+        snoozeButton.font = SipTheme.Font.overlayButton
         snoozeButton.target = self
         snoozeButton.action = #selector(snoozeAction)
         snoozeButton.setAccessibilityLabel(snoozeButton.title)
@@ -351,6 +351,7 @@ final class FullScreenBreakView: NSView {
         // 退出严格模式
         exitButton.bezelStyle = .rounded
         exitButton.controlSize = .regular
+        exitButton.font = SipTheme.Font.bodyLarge
         exitButton.target = self
         exitButton.action = #selector(exitStrictMode)
         exitButton.setAccessibilityLabel("退出严格模式")
@@ -373,10 +374,10 @@ final class FullScreenBreakView: NSView {
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = SipTheme.Space.s4
-        stack.setCustomSpacing(SipTheme.Space.s2, after: detailLabel)
-        stack.setCustomSpacing(SipTheme.Space.s1, after: countdownLabel)
-        stack.setCustomSpacing(SipTheme.Space.s6, after: unlockHintLabel)
-        stack.setCustomSpacing(SipTheme.Space.s5, after: buttonRow)
+        stack.setCustomSpacing(SipTheme.Space.overlayLoose, after: detailLabel)
+        stack.setCustomSpacing(SipTheme.Space.overlayTight, after: countdownLabel)
+        stack.setCustomSpacing(SipTheme.Space.overlayWide, after: unlockHintLabel)
+        stack.setCustomSpacing(SipTheme.Space.s6, after: buttonRow)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(stack)
@@ -392,18 +393,18 @@ final class FullScreenBreakView: NSView {
             stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -40),
 
             // 文本宽度限制
-            headlineLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
-            detailLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 640),
+            headlineLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 880),
+            detailLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
 
             // 按钮尺寸
-            confirmButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
-            confirmButton.heightAnchor.constraint(equalToConstant: 44),
-            snoozeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
-            snoozeButton.heightAnchor.constraint(equalToConstant: 44),
+            confirmButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
+            confirmButton.heightAnchor.constraint(equalToConstant: 52),
+            snoozeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
+            snoozeButton.heightAnchor.constraint(equalToConstant: 52),
 
             // 长按控件尺寸
-            longPressControl.widthAnchor.constraint(equalToConstant: 300),
-            longPressControl.heightAnchor.constraint(equalToConstant: 48),
+            longPressControl.widthAnchor.constraint(equalToConstant: 320),
+            longPressControl.heightAnchor.constraint(equalToConstant: 56),
 
             // 右上角退出按钮
             exitButton.topAnchor.constraint(equalTo: topAnchor, constant: 24),
@@ -509,7 +510,7 @@ final class FloatingCardView: NSView {
         }
 
         let headline = NSTextField(labelWithString: "该补水了")
-        headline.font = SipTheme.Font.headline
+        headline.font = SipTheme.Font.floatingTitle
         headline.textColor = SipTheme.Color.textPrimary
         headline.translatesAutoresizingMaskIntoConstraints = false
         addSubview(headline)
@@ -521,7 +522,7 @@ final class FloatingCardView: NSView {
         addSubview(closeBtn)
 
         let body = NSTextField(labelWithString: delivery.body)
-        body.font = SipTheme.Font.caption
+        body.font = SipTheme.Font.floatingBody
         body.textColor = SipTheme.Color.textSecondary
         body.maximumNumberOfLines = 2
         body.usesSingleLineMode = false
@@ -531,16 +532,18 @@ final class FloatingCardView: NSView {
 
         let shortfall = delivery.shortfallMl.map { "还差 \($0) ml" }
         let info = NSTextField(labelWithString: shortfall ?? delivery.title)
-        info.font = SipTheme.Font.number(15, weight: .semibold)
+        info.font = SipTheme.Font.floatingInfo
         info.textColor = SipTheme.Color.textPrimary
         info.lineBreakMode = .byTruncatingTail
         info.translatesAutoresizingMaskIntoConstraints = false
         addSubview(info)
 
         let quickBtn = SipButton.make("喝了 \(ReminderConstants.quickActionAmountMl) ml", style: .primary, target: self, action: #selector(quickLog))
+        quickBtn.font = SipTheme.Font.floatingButton
         addSubview(quickBtn)
 
         let snoozeBtn = SipButton.make("稍后", style: .secondary, target: self, action: #selector(snoozeAction))
+        snoozeBtn.font = SipTheme.Font.floatingButton
         addSubview(snoozeBtn)
 
         progressIndicator.style = .bar
@@ -552,7 +555,7 @@ final class FloatingCardView: NSView {
         progressIndicator.translatesAutoresizingMaskIntoConstraints = false
         addSubview(progressIndicator)
 
-        countdownLabel.font = SipTheme.Font.footnote
+        countdownLabel.font = SipTheme.Font.floatingCaption
         countdownLabel.textColor = SipTheme.Color.textSecondary
         countdownLabel.alignment = .center
         countdownLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -565,8 +568,8 @@ final class FloatingCardView: NSView {
 
             closeBtn.topAnchor.constraint(equalTo: topAnchor, constant: 10),
             closeBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            closeBtn.widthAnchor.constraint(equalToConstant: 22),
-            closeBtn.heightAnchor.constraint(equalToConstant: 22),
+            closeBtn.widthAnchor.constraint(equalToConstant: 24),
+            closeBtn.heightAnchor.constraint(equalToConstant: 24),
 
             body.topAnchor.constraint(equalTo: headline.bottomAnchor, constant: 4),
             body.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
@@ -578,13 +581,13 @@ final class FloatingCardView: NSView {
 
             quickBtn.topAnchor.constraint(equalTo: info.bottomAnchor, constant: 10),
             quickBtn.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            quickBtn.widthAnchor.constraint(equalToConstant: 140),
-            quickBtn.heightAnchor.constraint(equalToConstant: 30),
+            quickBtn.widthAnchor.constraint(equalToConstant: 150),
+            quickBtn.heightAnchor.constraint(equalToConstant: 36),
 
             snoozeBtn.centerYAnchor.constraint(equalTo: quickBtn.centerYAnchor),
             snoozeBtn.leadingAnchor.constraint(equalTo: quickBtn.trailingAnchor, constant: 10),
-            snoozeBtn.widthAnchor.constraint(equalToConstant: 110),
-            snoozeBtn.heightAnchor.constraint(equalToConstant: 30),
+            snoozeBtn.widthAnchor.constraint(equalToConstant: 112),
+            snoozeBtn.heightAnchor.constraint(equalToConstant: 36),
 
             progressIndicator.topAnchor.constraint(equalTo: quickBtn.bottomAnchor, constant: 10),
             progressIndicator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),

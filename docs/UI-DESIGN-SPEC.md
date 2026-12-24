@@ -530,3 +530,38 @@
 - 浅色：`artifacts/ui-snapshots/light/`（10 张）
 - 深色：`artifacts/ui-snapshots/dark/`（10 张）
 - 覆盖：Popover、设置页 6 个 Tab、引导页、全屏遮罩、悬浮卡；均通过存活检查与视觉比对。
+
+---
+
+## 11. 落地记录（v2.2）：强弹窗可读性 + 设置页苹果风格精简
+
+### 目标
+用户反馈「弹窗字体偏小」「设置页观感复杂、手动填写内容过多、操作繁琐」。按 Apple HIG 的「预设优先、渐进披露、默认值即最优」原则重构设置页，并为强弹窗建立独立大字号阶梯。
+
+### 强弹窗与悬浮卡字号阶梯（`Theme.swift` + `OverlayViews.swift`）
+
+| Token | 字号 | 用途 |
+|---|---|---|
+| `overlayDisplay` | 72pt semibold | 全屏倒计时数字 |
+| `overlayTitle` | 44pt semibold | 全屏主标题 |
+| `overlayDetail` | 20pt regular | 全屏说明文字 |
+| `overlayHint` | 18pt medium | 解锁提示 |
+| `overlayButton` | 18pt medium | 确认 / 稍后按钮 |
+| `overlayLongPress` | 16pt medium | 长按跳过条 |
+| `floatingTitle / Body / Info / Button / Caption` | 17 / 13 / 18 / 14 / 11pt | 悬浮卡各层级 |
+
+配套放大：全屏按钮高 44→52pt、最小宽 180/160→200/180pt；长按条 300×48→320×56；文本最大宽 760/640→880/760；间距 8→10、4→6、24→28、20→24；新增 `SipTheme.Space.overlayTight=6 / overlayLoose=10 / overlayWide=28`。悬浮卡按钮高 30→36pt、宽 140/110→150/112。
+
+### 设置页精简（`SettingsView.swift`）
+
+1. **顶部「快速开始」常驻预设条**：3 张卡片（标准办公（推荐）/ 久坐防护 / 轻量提醒），由 `PresetKind` 定义，`presetClicked` 一键写入整套 `AppSettings`、`refreshControls()`、`revalidate()` 并 `model.saveSettings` 落盘；选中态卡片高亮 + 蓝色边框 + 「推荐」pill。
+2. **20 类手动输入全部下拉化**：`ChoiceKey` + `choiceTable` + `choicePopups` + `makeChoicePopup` 构成唯一事实源；工作时段 07:00–22:00 每 30 分钟 31 档；饮水间隔、目标、杯容量、快捷记录组合、稍后、严格模式、护眼/起身、强弹窗最小间隔、11 类任务间隔全部为 `NSPopUpButton`。若持久化值不在候选表内则动态追加当前选项，保证既有行为不变。
+3. **自动填充**：杯容量变化时 `autoMarkMl` 按 85% 自动推算 `markMl`，表单显示「xxx ml（杯容量 85%）」，不再手填。
+4. **渐进披露**：「高级选项」disclosure 默认收起，收纳 `snoozeLimit`、`escalationDelaySeconds`、`strictDailyCap`、`floatingCardSuppressHours`、`eyeRestDuration`、`standUpDuration` 与提前预告开关。
+5. **约束保持**：6 个 Tab 顺序与 `SIPMOMENT_DEBUG_TAB=0..5` 不变；保存前仍执行 `SettingsValidator.validate(draft)`；Token、按钮层级、可缩放与滚动兜底沿用 v2.1。
+
+### 验证
+- `swift build --disable-sandbox` 零错误；`.build/debug/SipMomentTests` 319 用例 / 27 套件全通过。
+- 裸色值 / 裸字号自检 0；`assert-no-network.sh` ALL PASS。
+- `build-app.sh release universal` 成功；`ui-snapshot.sh` 浅色/深色各 10 场景存活。
+- 视觉走查：`/tmp/win-tab0.png`、`/tmp/win-settings-tab2.png`、`/tmp/win-settings-tab3-wellness.png`、`/tmp/sc-fullscreen.png`、`/tmp/sc-floatingcard.png` 逐张核验，预设卡片、下拉框、层级胶囊、大字号遮罩与悬浮卡均清晰无截断、无重叠。
