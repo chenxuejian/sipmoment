@@ -54,10 +54,10 @@ final class DiagnosticsView: NSViewController {
     }
 
     override func loadView() {
-        let frame = NSRect(x: 0, y: 0, width: 500, height: 400)
+        let frame = NSRect(x: 0, y: 0, width: 640, height: 480)
         view = NSView(frame: frame)
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        view.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
 
         setupUI()
         subscribe()
@@ -126,26 +126,26 @@ final class DiagnosticsView: NSViewController {
     ) -> NSTextField {
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        titleLabel.textColor = NSColor.secondaryLabelColor
+        titleLabel.font = SipTheme.Font.number(11, weight: .semibold)
+        titleLabel.textColor = SipTheme.Color.textSecondary
 
         let valueLabel = NSTextField(labelWithString: "—")
         valueLabel.translatesAutoresizingMaskIntoConstraints = false
-        valueLabel.font = NSFont.systemFont(ofSize: 11)
-        valueLabel.textColor = NSColor.secondaryLabelColor
+        valueLabel.font = SipTheme.Font.caption
+        valueLabel.textColor = SipTheme.Color.textSecondary
         valueLabel.isSelectable = selectable
         valueLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         if multiline {
             valueLabel.maximumNumberOfLines = 0
             valueLabel.lineBreakMode = .byWordWrapping
-            valueLabel.preferredMaxLayoutWidth = 500
+            valueLabel.preferredMaxLayoutWidth = 560
             valueLabel.isSelectable = true
         } else if charWrapping {
             valueLabel.maximumNumberOfLines = 0
             valueLabel.lineBreakMode = .byCharWrapping
-            valueLabel.preferredMaxLayoutWidth = 500
-            valueLabel.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+            valueLabel.preferredMaxLayoutWidth = 560
+            valueLabel.font = SipTheme.Font.mono
         } else {
             valueLabel.maximumNumberOfLines = 1
             valueLabel.lineBreakMode = .byTruncatingTail
@@ -155,7 +155,7 @@ final class DiagnosticsView: NSViewController {
         section.orientation = .vertical
         section.alignment = .leading
         section.distribution = .fill
-        section.spacing = 2
+        section.spacing = SipTheme.Space.s1
         section.translatesAutoresizingMaskIntoConstraints = false
 
         content.addArrangedSubview(section)
@@ -181,13 +181,13 @@ final class DiagnosticsView: NSViewController {
 
         policyDecisionLabel?.stringValue = d.policyDecisionText
         policyDecisionLabel?.textColor = d.policyDecisionText.hasPrefix("不提醒")
-            ? NSColor.systemOrange
-            : NSColor.secondaryLabelColor
+            ? SipTheme.Color.warning
+            : SipTheme.Color.textSecondary
 
         notificationLabel?.stringValue = d.notificationAuthorization.displayName
         notificationLabel?.textColor = d.notificationAuthorization.canDeliver
-            ? NSColor.secondaryLabelColor
-            : NSColor.systemOrange
+            ? SipTheme.Color.textSecondary
+            : SipTheme.Color.warning
 
         sleepLabel?.stringValue = "\(d.sleepState) · 空闲 \(Int(d.idleSeconds)) 秒 · 前台 \(d.frontmostBundleID ?? "—")"
 
@@ -214,7 +214,7 @@ final class DiagnosticsView: NSViewController {
     private func applyQuietTrace(_ rows: [QuietTraceRow]) {
         guard let label = quietTraceLabel else { return }
         if rows.isEmpty {
-            label.textColor = NSColor.secondaryLabelColor
+            label.textColor = SipTheme.Color.textSecondary
             label.stringValue = "—"
             return
         }
@@ -226,7 +226,7 @@ final class DiagnosticsView: NSViewController {
         let result = NSMutableAttributedString()
         for (index, row) in rows.enumerated() {
             let line = "\(row.priority) · \(row.id) · \(row.verdict)"
-            let color: NSColor = row.suppressed ? .systemOrange : .systemGreen
+            let color: NSColor = row.suppressed ? SipTheme.Color.warning : SipTheme.Color.success
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: font,
                 .foregroundColor: color,
@@ -237,7 +237,7 @@ final class DiagnosticsView: NSViewController {
                 result.append(NSAttributedString(string: "\n", attributes: attrs))
             }
         }
-        label.textColor = NSColor.secondaryLabelColor
+        label.textColor = SipTheme.Color.textSecondary
         label.attributedStringValue = result
     }
 
@@ -245,17 +245,17 @@ final class DiagnosticsView: NSViewController {
         guard let label = recentEventsLabel else { return }
         let recent = Array(events.prefix(10))
         if recent.isEmpty {
-            label.textColor = NSColor.secondaryLabelColor
+            label.textColor = SipTheme.Color.textSecondary
             label.stringValue = "暂无事件"
             return
         }
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        let font = SipTheme.Font.number(10)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.lineSpacing = 1
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .foregroundColor: SipTheme.Color.textSecondary,
             .paragraphStyle: paragraph,
         ]
 

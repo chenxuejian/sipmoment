@@ -1,0 +1,264 @@
+import AppKit
+
+/// 饮刻 SipMoment 设计令牌（Design Tokens）—— 全局唯一事实源。
+///
+/// 规则：
+/// 1. 任何颜色、字号、间距、圆角、阴影、动效时长都必须先在此登记，再在界面代码中引用；
+/// 2. 界面代码中禁止出现裸值（`NSColor.xxx`、`NSFont.systemFont(ofSize:)`、魔法数字间距）；
+/// 3. 视觉规范见 `docs/UI-DESIGN-SPEC.md` 第 3 节。
+enum SipTheme {
+
+    // MARK: - 颜色
+
+    enum Color {
+
+        // MARK: 品牌色
+
+        /// 品牌主色：进度弧、主按钮、选中态、链接。
+        static let brand = dynamic(light: 0x1F7AEC, dark: 0x4D9BFF)
+        static let brandHover = dynamic(light: 0x1A6CD4, dark: 0x66A9FF)
+        static let brandPressed = dynamic(light: 0x155BB5, dark: 0x3A87E8)
+        /// 品牌色浅底（pill、选中行背景）。
+        static let brandSoft = NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return brand.withAlphaComponent(isDark ? 0.16 : 0.10)
+        }
+
+        // MARK: 语义状态色
+
+        static let success = dynamic(light: 0x28A745, dark: 0x34C759)
+        static let warning = dynamic(light: 0xE08600, dark: 0xFF9F0A)
+        static let danger = dynamic(light: 0xD93025, dark: 0xFF453A)
+        static let info = brand
+
+        // MARK: 文本层级
+
+        static let textPrimary = NSColor.labelColor
+        static let textSecondary = NSColor.secondaryLabelColor
+        static let textTertiary = NSColor.tertiaryLabelColor
+        /// 品牌色底上的文字（浅色/深色一致）。
+        static let textOnBrand = NSColor.white
+
+        // MARK: 表面层级
+
+        static let surfaceWindow = NSColor.windowBackgroundColor
+        static let surfaceCard = NSColor.controlBackgroundColor
+        static let surfaceElevated = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
+        static let surfaceSunken = dynamic(light: 0xF5F5F7, dark: 0x1C1C1E)
+        /// 全屏遮罩底色（替换原先写死的深色）。
+        static let surfaceOverlay = NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return isDark
+                ? NSColor(srgbRed: 0x0F / 255.0, green: 0x16 / 255.0, blue: 0x20 / 255.0, alpha: 0.92)
+                : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.86)
+        }
+        /// 遮罩上的正文（与 surfaceOverlay 成对）。
+        static let textOnOverlay = dynamic(light: 0x1D1D1F, dark: 0xF5F5F7)
+        static let textOnOverlaySecondary = dynamic(light: 0x6E6E73, dark: 0xA1A1A6)
+        /// 遮罩内控件底色/描边（长按跳过条）。
+        static let overlayControlFill = dynamicAlpha(light: (0x000000, 0.06), dark: (0xFFFFFF, 0.12))
+        static let overlayControlStroke = dynamicAlpha(light: (0x000000, 0.12), dark: (0xFFFFFF, 0.22))
+
+        // MARK: 线条与描边
+
+        static let separator = NSColor.separatorColor
+        static let separatorStrong = dynamic(light: 0xD1D1D6, dark: 0x48484A)
+        /// 进度环轨道。
+        static let track = NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return brand.withAlphaComponent(isDark ? 0.22 : 0.15)
+        }
+
+        // MARK: 状态底色
+
+        static func soft(_ base: NSColor, light: CGFloat = 0.10, dark: CGFloat = 0.16) -> NSColor {
+            NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                return base.withAlphaComponent(isDark ? dark : light)
+            }
+        }
+
+        // MARK: 工具
+
+        private static func dynamic(light: UInt32, dark: UInt32) -> NSColor {
+            NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                return NSColor(hex: isDark ? dark : light)
+            }
+        }
+
+        private static func dynamicAlpha(light: (UInt32, CGFloat), dark: (UInt32, CGFloat)) -> NSColor {
+            NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                let pair = isDark ? dark : light
+                return NSColor(hex: pair.0, alpha: pair.1)
+            }
+        }
+    }
+
+    // MARK: - 字体
+
+    enum Font {
+
+        /// 辅助功能字号缩放系数（系统默认 13pt 时为 1.0）。
+        static var scale: CGFloat {
+            max(1.0, NSFont.systemFontSize / 13.0)
+        }
+
+        private static func font(_ size: CGFloat, weight: NSFont.Weight) -> NSFont {
+            NSFont.systemFont(ofSize: (size * scale).rounded(), weight: weight)
+        }
+
+        private static func digits(_ size: CGFloat, weight: NSFont.Weight) -> NSFont {
+            NSFont.monospacedDigitSystemFont(ofSize: (size * scale).rounded(), weight: weight)
+        }
+
+        /// 56 / semibold，等宽数字：全屏遮罩倒计时。
+        static var display: NSFont { digits(56, weight: .semibold) }
+        /// 34 / semibold：全屏遮罩主标题。
+        static var title1: NSFont { font(34, weight: .semibold) }
+        /// 22 / semibold：引导页标题、空态标题。
+        static var title2: NSFont { font(22, weight: .semibold) }
+        /// 17 / semibold：Popover 标题、设置页页标题。
+        static var title3: NSFont { font(17, weight: .semibold) }
+        /// 14 / semibold：卡片标题、分组标题。
+        static var headline: NSFont { font(14, weight: .semibold) }
+        /// 13 / regular：设置项正文、按钮。
+        static var body: NSFont { font(13, weight: .regular) }
+        /// 13 / medium：遮罩内长按条标题等强调正文。
+        static var bodyMedium: NSFont { font(13, weight: .medium) }
+        /// 15 / regular：全屏遮罩说明文字、强调正文。
+        static var bodyLarge: NSFont { font(15, weight: .regular) }
+        /// 15 / medium：全屏遮罩按钮。
+        static var buttonLarge: NSFont { font(15, weight: .medium) }
+        /// 12 / medium：次要正文、紧凑按钮、表格行。
+        static var subhead: NSFont { font(12, weight: .medium) }
+        /// 11 / regular：说明文字、单位、计数。
+        static var caption: NSFont { font(11, weight: .regular) }
+        /// 10 / medium：仅限徽标/角标数字，禁止用于正文。
+        static var footnote: NSFont { font(10, weight: .medium) }
+        /// 等宽数字（非标题场景，如数值、输入框）。
+        static func number(_ size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+            digits(size, weight: weight)
+        }
+        /// 等宽正文字体：诊断日志。
+        static var mono: NSFont {
+            NSFont.monospacedSystemFont(ofSize: (11 * scale).rounded(), weight: .regular)
+        }
+
+        /// 按旧字号参数映射到最近的阶梯档位（用于 `textLabel(size:)` 这类通用工厂）。
+        static func forSize(_ size: CGFloat) -> NSFont {
+            switch size {
+            case ..<11.5: return caption
+            case ..<12.5: return subhead
+            case ..<13.5: return body
+            case ..<15.5: return bodyLarge
+            case ..<17.5: return title3
+            default: return title2
+            }
+        }
+    }
+
+    // MARK: - 间距（4pt 网格）
+
+    enum Space {
+        static let s1: CGFloat = 4
+        static let s2: CGFloat = 8
+        static let s3: CGFloat = 12
+        static let s4: CGFloat = 16
+        static let s5: CGFloat = 20
+        static let s6: CGFloat = 24
+        static let s8: CGFloat = 32
+        /// 页面内边距。
+        static let page: CGFloat = 16
+        /// 卡片内边距。
+        static let card: CGFloat = 20
+    }
+
+    // MARK: - 圆角
+
+    enum Radius {
+        static let sm: CGFloat = 6
+        static let md: CGFloat = 10
+        static let lg: CGFloat = 14
+        static let xl: CGFloat = 18
+        static let pill: CGFloat = 999
+    }
+
+    // MARK: - 阴影
+
+    enum Shadow {
+        struct Spec {
+            let color: NSColor
+            let radius: CGFloat
+            let yOffset: CGFloat
+        }
+
+        static let card = Spec(color: NSColor.black.withAlphaComponent(0.06), radius: 6, yOffset: -2)
+        static let float = Spec(color: NSColor.black.withAlphaComponent(0.18), radius: 24, yOffset: -8)
+        static let overlay = Spec(color: NSColor.black.withAlphaComponent(0.35), radius: 40, yOffset: -12)
+
+        /// 深色模式下阴影减弱 40%。
+        static func resolved(_ spec: Spec, isDark: Bool) -> Spec {
+            guard isDark else { return spec }
+            let alpha = min(1.0, spec.color.alphaComponent * 0.6)
+            return Spec(color: spec.color.withAlphaComponent(alpha), radius: spec.radius, yOffset: spec.yOffset)
+        }
+
+        static func apply(_ spec: Spec, to layer: CALayer) {
+            let isDark = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let resolved = resolved(spec, isDark: isDark)
+            layer.shadowColor = resolved.color.cgColor
+            layer.shadowRadius = resolved.radius
+            layer.shadowOffset = CGSize(width: 0, height: resolved.yOffset)
+            layer.shadowOpacity = 1
+        }
+    }
+
+    // MARK: - 动效
+
+    enum Motion {
+        static let fast: TimeInterval = 0.12
+        static let base: TimeInterval = 0.20
+        static let slow: TimeInterval = 0.32
+
+        /// 系统开启「减少动效」时返回 0，否则返回原时长。
+        static func duration(_ seconds: TimeInterval) -> TimeInterval {
+            Accessibility.reduceMotion ? 0 : seconds
+        }
+    }
+
+    // MARK: - 辅助功能
+
+    enum Accessibility {
+        static var reduceMotion: Bool {
+            NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        }
+        static var reduceTransparency: Bool {
+            NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        }
+        static var increaseContrast: Bool {
+            NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        }
+    }
+}
+
+// MARK: - 颜色构造工具
+
+extension NSColor {
+
+    /// 用 0xRRGGBB 构造 sRGB 颜色。
+    convenience init(hex: UInt32, alpha: CGFloat = 1.0) {
+        self.init(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255.0,
+            green: CGFloat((hex >> 8) & 0xFF) / 255.0,
+            blue: CGFloat(hex & 0xFF) / 255.0,
+            alpha: alpha
+        )
+    }
+
+    /// 当前外观是否为深色。
+    static var isDarkAppearance: Bool {
+        NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+}

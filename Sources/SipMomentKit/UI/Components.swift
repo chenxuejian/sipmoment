@@ -1,0 +1,212 @@
+import AppKit
+
+// MARK: - 按钮
+
+/// 按钮视觉层级：主操作唯一、次操作描边、文字操作无底。
+enum SipButtonStyle {
+    case primary
+    case secondary
+    case ghost
+}
+
+/// 统一按钮工厂。视觉规格见 `docs/UI-DESIGN-SPEC.md` 5.1 节。
+@MainActor
+enum SipButton {
+
+    static func make(_ title: String,
+                     style: SipButtonStyle,
+                     target: AnyObject?,
+                     action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: target, action: action)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.setAccessibilityLabel(title)
+        switch style {
+        case .primary:
+            button.bezelStyle = .rounded
+            button.bezelColor = SipTheme.Color.brand
+            button.font = SipTheme.Font.body
+        case .secondary:
+            button.bezelStyle = .rounded
+            button.font = SipTheme.Font.body
+        case .ghost:
+            button.bezelStyle = .inline
+            button.isBordered = false
+            button.contentTintColor = SipTheme.Color.textSecondary
+            button.font = SipTheme.Font.subhead
+        }
+        return button
+    }
+}
+
+// MARK: - 卡片
+
+/// 卡片容器：`surfaceCard` 底 + `radiusMd` 圆角 + 1px 描边，内边距默认 20。
+final class SipCardView: NSView {
+
+    private let contentStack = NSStackView()
+
+    init(spacing: CGFloat = SipTheme.Space.s2,
+         alignment: NSLayoutConstraint.Attribute = .leading) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = SipTheme.Radius.md
+        layer?.borderWidth = 1
+        contentStack.orientation = .vertical
+        contentStack.alignment = alignment
+        contentStack.spacing = spacing
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(contentStack)
+        NSLayoutConstraint.activate([
+            contentStack.topAnchor.constraint(equalTo: topAnchor, constant: SipTheme.Space.card),
+            contentStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -SipTheme.Space.card),
+            contentStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SipTheme.Space.card),
+            contentStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SipTheme.Space.card),
+        ])
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func add(_ view: NSView) {
+        contentStack.addArrangedSubview(view)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applyColors()
+    }
+
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
+            layer?.borderColor = SipTheme.Color.separatorStrong.cgColor
+            // 系统「增强对比度」时描边加粗
+            layer?.borderWidth = SipTheme.Accessibility.increaseContrast ? 1.5 : 1
+        }
+    }
+}
+
+// MARK: - 状态标签（pill）
+
+/// 胶囊状态标签：浅色底 + 同色文字，高 18，左右内边距 6。
+final class SipPillView: NSView {
+
+    /// 胶囊高度（圆角取高度一半：CALayer 的 cornerRadius 不能超过短边一半，否则圆角路径退化为空）。
+    static let height: CGFloat = 18
+
+    private let label = NSTextField(labelWithString: "")
+
+    init(text: String, tint: NSColor) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = SipPillView.height / 2
+        layer?.masksToBounds = true
+
+        label.stringValue = text
+        label.font = SipTheme.Font.footnote
+        label.textColor = tint
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        addSubview(label)
+
+        NSLayoutConstraint.activate([
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            heightAnchor.constraint(equalToConstant: SipPillView.height),
+        ])
+        self.tint = tint
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private var tint: NSColor = .labelColor
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applyColors()
+    }
+
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = SipTheme.Color.soft(tint).cgColor
+        }
+    }
+}
+
+// MARK: - 分组标题
+
+@MainActor
+enum SipSectionHeader {
+    static func make(_ title: String) -> NSTextField {
+        let label = NSTextField(labelWithString: title)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.font = SipTheme.Font.headline
+        label.textColor = SipTheme.Color.textSecondary
+        return label
+    }
+}
+
+// MARK: - 空态
+
+@MainActor
+enum SipEmptyState {
+    /// 空态视图：40pt 图标 + 说明文案，居中。
+    static func make(symbol: String, text: String) -> NSView {
+        let icon = NSImageView()
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+            let config = NSImage.SymbolConfiguration(pointSize: 40, weight: .light)
+            icon.image = image.withSymbolConfiguration(config)
+        }
+        icon.contentTintColor = SipTheme.Color.textTertiary
+        icon.setAccessibilityElement(false)
+
+        let label = NSTextField(labelWithString: text)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.font = SipTheme.Font.caption
+        label.textColor = SipTheme.Color.textTertiary
+        label.alignment = .center
+
+        let stack = NSStackView(views: [icon, label])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = SipTheme.Space.s2
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        return stack
+    }
+}
+
+// MARK: - 图标
+
+@MainActor
+enum SipIcon {
+    /// SF Symbols 图标，默认 14pt / medium。
+    static func make(_ symbol: String, pointSize: CGFloat = 14, weight: NSFont.Weight = .medium) -> NSImageView {
+        let view = NSImageView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+            let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+            view.image = image.withSymbolConfiguration(config)
+        }
+        view.setAccessibilityElement(false)
+        return view
+    }
+}

@@ -70,6 +70,8 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
 
     private var checkboxes: [ToggleKind: NSButton] = [:]
     private var toggleKinds: [ObjectIdentifier: ToggleKind] = [:]
+    /// 健康提醒 Tab 的行容器（关闭时整行降透明度）。
+    private var wellnessRowContainers: [TaskID: NSView] = [:]
 
     // 只读信息行
     private var checkpointsLabel: NSTextField?
@@ -104,10 +106,10 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     }
 
     override func loadView() {
-        let frame = NSRect(x: 0, y: 0, width: 700, height: 620)
+        let frame = NSRect(x: 0, y: 0, width: 760, height: 660)
         view = NSView(frame: frame)
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        view.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
 
         setupUI()
         reloadFromSettings()
@@ -135,7 +137,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         for (title, content) in tabItems {
             let item = NSTabViewItem(identifier: NSUserInterfaceItemIdentifier(title))
             item.label = title
-            content.frame = NSRect(x: 0, y: 0, width: 660, height: 520)
+            content.frame = NSRect(x: 0, y: 0, width: 720, height: 560)
             content.autoresizingMask = [.width, .height]
             item.view = content
             tabView.addTabViewItem(item)
@@ -151,28 +153,24 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         let divider = NSView()
         divider.translatesAutoresizingMaskIntoConstraints = false
         divider.wantsLayer = true
-        divider.layer?.backgroundColor = NSColor.separatorColor.cgColor
+        divider.layer?.backgroundColor = SipTheme.Color.separator.cgColor
         view.addSubview(divider)
 
         // 底部：保存提示 + 还原 / 保存
         let messageLabel = NSTextField(labelWithString: "")
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
-        messageLabel.font = NSFont.systemFont(ofSize: 11)
-        messageLabel.textColor = NSColor.secondaryLabelColor
+        messageLabel.font = SipTheme.Font.caption
+        messageLabel.textColor = SipTheme.Color.textSecondary
         messageLabel.lineBreakMode = .byTruncatingTail
         messageLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         messageLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         self.saveMessageLabel = messageLabel
 
-        let revertButton = NSButton(title: "还原", target: self, action: #selector(revertClicked))
-        revertButton.bezelStyle = .rounded
-        revertButton.translatesAutoresizingMaskIntoConstraints = false
+        let revertButton = SipButton.make("还原", style: .secondary, target: self, action: #selector(revertClicked))
 
-        let saveButton = NSButton(title: "保存", target: self, action: #selector(saveClicked))
-        saveButton.bezelStyle = .rounded
+        let saveButton = SipButton.make("保存", style: .primary, target: self, action: #selector(saveClicked))
         saveButton.keyEquivalent = "s"
         saveButton.keyEquivalentModifierMask = [.command]
-        saveButton.translatesAutoresizingMaskIntoConstraints = false
         self.saveButton = saveButton
 
         let footer = NSStackView(views: [messageLabel, revertButton, saveButton])
@@ -217,10 +215,10 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         return stack
     }
 
-    private func textLabel(_ text: String, size: CGFloat = 13, color: NSColor = .labelColor) -> NSTextField {
+    private func textLabel(_ text: String, size: CGFloat = 13, color: NSColor = SipTheme.Color.textPrimary) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = NSFont.systemFont(ofSize: size)
+        label.font = SipTheme.Font.forSize(size)
         label.textColor = color
         label.lineBreakMode = .byTruncatingTail
         return label
@@ -229,8 +227,8 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     private func sectionHeader(_ title: String) -> NSTextField {
         let label = NSTextField(labelWithString: title)
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        label.textColor = NSColor.secondaryLabelColor
+        label.font = SipTheme.Font.headline
+        label.textColor = SipTheme.Color.textSecondary
         return label
     }
 
@@ -244,7 +242,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     private func makeTextField(key: ControlKey, width: CGFloat, placeholder: String = "") -> NSTextField {
         let field = NSTextField()
         field.translatesAutoresizingMaskIntoConstraints = false
-        field.font = NSFont.systemFont(ofSize: 13)
+        field.font = SipTheme.Font.body
         field.isEditable = true
         field.isSelectable = true
         field.isBezeled = true
@@ -261,7 +259,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     private func makeCheckbox(title: String, kind: ToggleKind) -> NSButton {
         let button = NSButton(checkboxWithTitle: title, target: self, action: #selector(toggleChanged(_:)))
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.font = NSFont.systemFont(ofSize: 13)
+        button.font = SipTheme.Font.body
         checkboxes[kind] = button
         toggleKinds[ObjectIdentifier(button)] = kind
         return button
@@ -270,7 +268,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     private func makePopup(kind: PopupKind, titles: [String], width: CGFloat) -> NSPopUpButton {
         let popup = NSPopUpButton(frame: .zero, pullsDown: false)
         popup.translatesAutoresizingMaskIntoConstraints = false
-        popup.font = NSFont.systemFont(ofSize: 13)
+        popup.font = SipTheme.Font.body
         popup.addItems(withTitles: titles)
         popup.target = self
         popup.action = #selector(popupChanged(_:))
@@ -281,16 +279,16 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
 
     /// 表单行：左侧标题（固定宽度右对齐）+ 右侧控件（下方可挂红色错误提示）。
     private func formRow(_ title: String, control: NSView, key: ControlKey? = nil) -> NSStackView {
-        let titleLabel = textLabel(title)
+        let titleLabel = textLabel(title, color: SipTheme.Color.textSecondary)
         titleLabel.alignment = .right
-        titleLabel.widthAnchor.constraint(equalToConstant: 170).isActive = true
+        titleLabel.widthAnchor.constraint(equalToConstant: 160).isActive = true
         titleLabel.setContentHuggingPriority(.required, for: .horizontal)
 
-        let controlStack = makeStack(orientation: .vertical, spacing: 3, alignment: .leading)
+        let controlStack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s1, alignment: .leading)
         controlStack.addArrangedSubview(control)
 
         if let key = key {
-            let errorLabel = textLabel("", size: 11, color: .systemRed)
+            let errorLabel = textLabel("", size: 11, color: SipTheme.Color.danger)
             errorLabel.isHidden = true
             errorLabel.maximumNumberOfLines = 2
             errorLabel.lineBreakMode = .byWordWrapping
@@ -299,7 +297,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             controlStack.addArrangedSubview(errorLabel)
         }
 
-        let row = makeStack(orientation: .horizontal, spacing: 10, alignment: .top)
+        let row = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s3, alignment: .top)
         row.addArrangedSubview(titleLabel)
         row.addArrangedSubview(controlStack)
         return row
@@ -309,7 +307,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     private func makePlainTab(_ stack: NSStackView) -> NSView {
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        container.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
 
         container.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -325,7 +323,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     private func makeScrollTab(_ content: NSStackView) -> NSView {
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        container.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
 
         let scrollView = NSScrollView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
@@ -363,7 +361,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
     // MARK: - Tab 1：节奏
 
     private func buildScheduleTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: 10, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
         stack.addArrangedSubview(sectionHeader("工作时段"))
 
         stack.addArrangedSubview(formRow(
@@ -396,7 +394,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
 
         stack.addArrangedSubview(sectionHeader("今日节奏（只读）"))
         let checkpoints = textLabel("今日检查点数：—", size: 12)
-        let nextCheckpoint = textLabel("下一个检查点：—", size: 12, color: .secondaryLabelColor)
+        let nextCheckpoint = textLabel("下一个检查点：—", size: 12, color: SipTheme.Color.textSecondary)
         self.checkpointsLabel = checkpoints
         self.nextCheckpointLabel = nextCheckpoint
         stack.addArrangedSubview(checkpoints)
@@ -406,16 +404,16 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         stack.addArrangedSubview(textLabel(
             "时间使用 24 小时制 HH:mm；修改后点击右下角「保存」生效。",
             size: 11,
-            color: .secondaryLabelColor
+            color: SipTheme.Color.textSecondary
         ))
 
-        return makePlainTab(stack)
+        return makeScrollTab(stack)
     }
 
     // MARK: - Tab 2：目标
 
     private func buildGoalTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: 10, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
         stack.addArrangedSubview(sectionHeader("每日目标"))
 
         stack.addArrangedSubview(formRow(
@@ -445,16 +443,16 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         stack.addArrangedSubview(textLabel(
             "1–8 个整数，用英文逗号分隔，每个取值 1–2000 ml。",
             size: 11,
-            color: .secondaryLabelColor
+            color: SipTheme.Color.textSecondary
         ))
 
-        return makePlainTab(stack)
+        return makeScrollTab(stack)
     }
 
     // MARK: - Tab 3：提醒
 
     private func buildReminderTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: 10, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
         stack.addArrangedSubview(sectionHeader("提醒方式"))
 
         let stylePopup = makePopup(kind: .style, titles: ["温和", "严格"], width: 130)
@@ -562,8 +560,54 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         (TaskIDs.sunlight, "户外与自然光照"),
     ]
 
+    private static func symbol(for taskID: TaskID) -> String {
+        switch taskID {
+        case TaskIDs.water: return "drop.fill"
+        case TaskIDs.eyeRest: return "eye"
+        case TaskIDs.standUp: return "figure.stand"
+        case TaskIDs.stretch: return "figure.flexibility"
+        case TaskIDs.posture: return "figure.seated.side"
+        case TaskIDs.breathing: return "wind"
+        case TaskIDs.microBreak: return "cup.and.saucer"
+        case TaskIDs.pomodoro: return "timer"
+        case TaskIDs.bedtime: return "moon.stars"
+        case TaskIDs.screenTime: return "desktopcomputer"
+        case TaskIDs.sunlight: return "sun.max"
+        default: return "bell"
+        }
+    }
+
+    private static func tierTint(for tier: ReminderTier) -> NSColor {
+        switch tier {
+        case .strong: return SipTheme.Color.danger
+        case .guided: return SipTheme.Color.warning
+        case .gentle: return SipTheme.Color.textSecondary
+        }
+    }
+
     private func buildWellnessTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: 10, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
+
+        // 表头说明条
+        let hint = NSTextField(wrappingLabelWithString: "强弹窗默认只开喝水 / 护眼 / 起身三类，两次全屏之间至少间隔 20–45 分钟；其余类型可在下方逐项开启并自定义间隔。")
+        hint.font = SipTheme.Font.caption
+        hint.textColor = SipTheme.Color.textSecondary
+        hint.maximumNumberOfLines = 2
+        hint.translatesAutoresizingMaskIntoConstraints = false
+        let hintBox = NSView()
+        hintBox.translatesAutoresizingMaskIntoConstraints = false
+        hintBox.wantsLayer = true
+        hintBox.layer?.cornerRadius = SipTheme.Radius.sm
+        hintBox.layer?.backgroundColor = SipTheme.Color.surfaceSunken.cgColor
+        hintBox.addSubview(hint)
+        NSLayoutConstraint.activate([
+            hint.topAnchor.constraint(equalTo: hintBox.topAnchor, constant: SipTheme.Space.s2),
+            hint.bottomAnchor.constraint(equalTo: hintBox.bottomAnchor, constant: -SipTheme.Space.s2),
+            hint.leadingAnchor.constraint(equalTo: hintBox.leadingAnchor, constant: SipTheme.Space.s3),
+            hint.trailingAnchor.constraint(equalTo: hintBox.trailingAnchor, constant: -SipTheme.Space.s3),
+        ])
+        stack.addArrangedSubview(hintBox)
+        hintBox.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         stack.addArrangedSubview(sectionHeader("全屏强弹窗（A 级）"))
         stack.addArrangedSubview(formRow(
@@ -571,7 +615,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             control: makeCheckbox(title: "启用全屏强弹窗（默认只开喝水 / 起身 / 护眼）", kind: .strongPopupsEnabled)
         ))
         stack.addArrangedSubview(formRow(
-            "强弹窗最小间隔（分钟，20–45）",
+            "最小间隔（分钟）",
             control: makeTextField(key: .settings(.strongPopupMinInterval), width: 110),
             key: .settings(.strongPopupMinInterval)
         ))
@@ -584,45 +628,83 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             control: makeCheckbox(title: "专注时自动抑制（专注会话 / IDE 前台）", kind: .suppressDuringFocus)
         ))
 
-        let silenceButton = NSButton(title: "静默 2 小时", target: self, action: #selector(silenceTwoHoursFromSettings))
-        silenceButton.bezelStyle = .rounded
-        let resumeButton = NSButton(title: "恢复静默", target: self, action: #selector(resumeSilenceFromSettings))
-        resumeButton.bezelStyle = .rounded
-        let silenceRow = makeStack(orientation: .horizontal, spacing: 10, alignment: .centerY)
+        let silenceButton = SipButton.make("静默 2 小时", style: .secondary, target: self, action: #selector(silenceTwoHoursFromSettings))
+        let resumeButton = SipButton.make("恢复静默", style: .ghost, target: self, action: #selector(resumeSilenceFromSettings))
+        let silenceRow = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s2, alignment: .centerY)
         silenceRow.addArrangedSubview(silenceButton)
         silenceRow.addArrangedSubview(resumeButton)
         stack.addArrangedSubview(formRow("一键静默", control: silenceRow))
-        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
+        stack.setCustomSpacing(SipTheme.Space.s5, after: stack.arrangedSubviews.last!)
 
         stack.addArrangedSubview(sectionHeader("提醒类型（11 类，可独立开关与设置间隔）"))
+
         let defaults = TaskReminderConfig.defaults()
         for (taskID, name) in Self.wellnessTaskOrder {
             let tier = defaults[taskID]?.tier ?? .gentle
-            let row = makeStack(orientation: .horizontal, spacing: 8, alignment: .centerY)
 
-            let nameLabel = textLabel("\(name)（\(tier.displayName)）", size: 12)
+            let row = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s2, alignment: .centerY)
+
+            let icon = SipIcon.make(Self.symbol(for: taskID))
+            icon.contentTintColor = tier == .strong ? SipTheme.Color.brand : SipTheme.Color.textSecondary
+            icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
+            row.addArrangedSubview(icon)
+
+            let nameLabel = textLabel(name, size: 13)
             nameLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             row.addArrangedSubview(nameLabel)
 
-            row.addArrangedSubview(makeCheckbox(title: "启用", kind: .taskEnabled(taskID)))
-
-            let intervalField = makeTextField(key: .taskInterval(taskID), width: 56)
-            row.addArrangedSubview(intervalField)
-            row.addArrangedSubview(textLabel("分钟", size: 12, color: .secondaryLabelColor))
+            row.addArrangedSubview(SipPillView(text: tier.displayName, tint: Self.tierTint(for: tier)))
 
             if tier == .strong {
-                row.addArrangedSubview(makeCheckbox(title: "全屏", kind: .taskStrongPopup(taskID)))
+                row.addArrangedSubview(SipPillView(text: "全屏", tint: SipTheme.Color.brand))
             }
-            stack.addArrangedSubview(row)
+
+            row.addArrangedSubview(makeSpacerForRow())
+
+            let intervalField = makeTextField(key: .taskInterval(taskID), width: 56)
+            intervalField.alignment = .right
+            intervalField.font = SipTheme.Font.number(13)
+            row.addArrangedSubview(intervalField)
+            row.addArrangedSubview(textLabel("分钟", size: 11, color: SipTheme.Color.textSecondary))
+
+            let enabled = makeCheckbox(title: "", kind: .taskEnabled(taskID))
+            enabled.setAccessibilityLabel("\(name) 启用")
+            row.addArrangedSubview(enabled)
+
+            let container = NSView()
+            container.translatesAutoresizingMaskIntoConstraints = false
+            container.wantsLayer = true
+            container.layer?.cornerRadius = SipTheme.Radius.sm
+            container.layer?.backgroundColor = SipTheme.Color.surfaceSunken.cgColor
+            container.addSubview(row)
+            NSLayoutConstraint.activate([
+                row.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: SipTheme.Space.s3),
+                row.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -SipTheme.Space.s3),
+                row.topAnchor.constraint(equalTo: container.topAnchor),
+                row.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                container.heightAnchor.constraint(equalToConstant: 44),
+            ])
+            stack.addArrangedSubview(container)
+            container.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            wellnessRowContainers[taskID] = container
         }
 
         return makeScrollTab(stack)
     }
 
+    private func makeSpacerForRow() -> NSView {
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        return spacer
+    }
+
     // MARK: - Tab 4：数据
 
     private func buildDataTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: 10, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
         stack.addArrangedSubview(sectionHeader("历史记录"))
 
         let histVC = HistoryView(model: model)
@@ -630,7 +712,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         let histView = histVC.view
         histView.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(histView)
-        histView.heightAnchor.constraint(equalToConstant: 300).isActive = true
+        histView.heightAnchor.constraint(equalToConstant: 360).isActive = true
         histView.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         stack.addArrangedSubview(sectionHeader("导入 / 导出"))
@@ -649,16 +731,16 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         stack.addArrangedSubview(textLabel(
             "所有数据仅保存在本机；导出/导入文件由你自行保管。",
             size: 11,
-            color: .secondaryLabelColor
+            color: SipTheme.Color.textSecondary
         ))
 
-        return makePlainTab(stack)
+        return makeScrollTab(stack)
     }
 
     // MARK: - Tab 5：通用
 
     private func buildGeneralTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: 10, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
         stack.addArrangedSubview(sectionHeader("通用"))
 
         stack.addArrangedSubview(formRow(
@@ -669,7 +751,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             "",
             control: makeCheckbox(title: "登录时启动", kind: .launchAtLogin)
         ))
-        let launchStatus = textLabel("登录项状态：—", size: 11, color: .secondaryLabelColor)
+        let launchStatus = textLabel("登录项状态：—", size: 11, color: SipTheme.Color.textSecondary)
         self.launchAtLoginStatusLabel = launchStatus
         stack.addArrangedSubview(formRow("", control: launchStatus))
 
@@ -704,7 +786,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         let diagView = diagVC.view
         diagView.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(diagView)
-        diagView.heightAnchor.constraint(equalToConstant: 400).isActive = true
+        diagView.heightAnchor.constraint(equalToConstant: 480).isActive = true
         diagView.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         return makeScrollTab(stack)
@@ -791,6 +873,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             textFields[.taskInterval(taskID)]?.stringValue = String(cfg?.intervalMinutes ?? 0)
             checkboxes[.taskEnabled(taskID)]?.state = (cfg?.enabled ?? false) ? .on : .off
             checkboxes[.taskStrongPopup(taskID)]?.state = draft.reminder.strongPopupTaskIDs.contains(taskID) ? .on : .off
+            wellnessRowContainers[taskID]?.alphaValue = (cfg?.enabled ?? false) ? 1.0 : 0.55
         }
         checkboxes[.strongPopupsEnabled]?.state = draft.reminder.strongPopupsEnabled ? .on : .off
         checkboxes[.suppressDuringMeetings]?.state = draft.reminder.suppressDuringMeetings ? .on : .off
@@ -826,16 +909,16 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         checkboxes[.launchAtLogin]?.state = status.isEnabled ? .on : .off
         launchAtLoginStatusLabel?.stringValue = "登录项状态：\(status.displayName)"
         if status == .requiresApproval {
-            launchAtLoginStatusLabel?.textColor = NSColor.systemOrange
+            launchAtLoginStatusLabel?.textColor = SipTheme.Color.warning
         } else {
-            launchAtLoginStatusLabel?.textColor = NSColor.secondaryLabelColor
+            launchAtLoginStatusLabel?.textColor = SipTheme.Color.textSecondary
         }
     }
 
     private func updateNotificationRow() {
         let auth = model.notificationAuthorization
         notificationStatusLabel?.stringValue = "通知权限：\(auth.displayName)"
-        notificationStatusLabel?.textColor = auth.canDeliver ? NSColor.secondaryLabelColor : NSColor.systemOrange
+        notificationStatusLabel?.textColor = auth.canDeliver ? SipTheme.Color.textSecondary : SipTheme.Color.warning
         let needsAuthorization = !auth.canDeliver
         requestNotificationButton?.isHidden = !needsAuthorization
         openNotificationSettingsButton?.isHidden = !needsAuthorization
@@ -868,7 +951,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             }
         }
         for (key, field) in textFields {
-            field.textColor = errors[key] != nil ? NSColor.systemRed : NSColor.labelColor
+            field.textColor = errors[key] != nil ? SipTheme.Color.danger : SipTheme.Color.textPrimary
         }
         saveButton?.isEnabled = errors.isEmpty
     }
@@ -1069,7 +1152,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         reloadFromSettings()
         model.resetValidationErrors()
         saveMessageLabel?.stringValue = ""
-        saveMessageLabel?.textColor = NSColor.secondaryLabelColor
+        saveMessageLabel?.textColor = SipTheme.Color.textSecondary
     }
 
     @objc private func silenceTwoHoursFromSettings() {
@@ -1084,18 +1167,18 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         guard parseErrors.isEmpty else {
             revalidate()
             saveMessageLabel?.stringValue = "未保存：请修正标红项"
-            saveMessageLabel?.textColor = NSColor.systemRed
+            saveMessageLabel?.textColor = SipTheme.Color.danger
             return
         }
 
         if model.saveSettings(draft) {
             reloadFromSettings()
             saveMessageLabel?.stringValue = "已保存"
-            saveMessageLabel?.textColor = NSColor.secondaryLabelColor
+            saveMessageLabel?.textColor = SipTheme.Color.textSecondary
         } else {
             revalidate()
             saveMessageLabel?.stringValue = "未保存：请修正标红项"
-            saveMessageLabel?.textColor = NSColor.systemRed
+            saveMessageLabel?.textColor = SipTheme.Color.danger
         }
     }
 
@@ -1197,16 +1280,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let settingsVC = SettingsView(model: model)
         self.settingsVC = settingsVC
         let newWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 700, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 660),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         newWindow.title = "饮刻 设置"
         newWindow.contentView = settingsVC.view
-        newWindow.contentMinSize = NSSize(width: 660, height: 540)
+        newWindow.contentMinSize = NSSize(width: 680, height: 560)
         newWindow.isReleasedWhenClosed = false
         newWindow.delegate = self
+        // Esc 关闭设置窗口（收起到后台，不退出程序）
+        newWindow.standardWindowButton(.closeButton)?.keyEquivalent = "\u{1b}"
         newWindow.center()
         newWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

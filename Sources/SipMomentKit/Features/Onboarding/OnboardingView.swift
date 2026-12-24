@@ -79,10 +79,10 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
     }
 
     override func loadView() {
-        let frame = NSRect(x: 0, y: 0, width: 520, height: 460)
+        let frame = NSRect(x: 0, y: 0, width: 560, height: 500)
         view = NSView(frame: frame)
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        view.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
 
         setupUI()
         subscribe()
@@ -95,13 +95,13 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
         // Header
         let title = NSTextField(labelWithString: "饮刻 SipMoment")
         title.translatesAutoresizingMaskIntoConstraints = false
-        title.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+        title.font = SipTheme.Font.title3
         view.addSubview(title)
 
         let stepLabel = NSTextField(labelWithString: "1 / 3")
         stepLabel.translatesAutoresizingMaskIntoConstraints = false
-        stepLabel.font = NSFont.systemFont(ofSize: 12)
-        stepLabel.textColor = NSColor.secondaryLabelColor
+        stepLabel.font = SipTheme.Font.subhead
+        stepLabel.textColor = SipTheme.Color.textSecondary
         stepLabel.alignment = .right
         self.stepLabel = stepLabel
         view.addSubview(stepLabel)
@@ -132,15 +132,13 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
         let footerDivider = makeDivider()
         view.addSubview(footerDivider)
 
-        let skipAllButton = NSButton(title: "跳过全部，用默认值", target: self, action: #selector(skipAll))
-        skipAllButton.bezelStyle = .inline
-        skipAllButton.translatesAutoresizingMaskIntoConstraints = false
+        let skipAllButton = SipButton.make("跳过全部，用默认值", style: .ghost, target: self, action: #selector(skipAll))
         view.addSubview(skipAllButton)
 
-        let skipStepButton = makeButton("跳过此步", action: #selector(skipStep))
+        let skipStepButton = makeButton("跳过此步", action: #selector(skipStep), style: .ghost)
         let prevButton = makeButton("上一步", action: #selector(prevClicked))
-        let nextButton = makeButton("下一步", action: #selector(nextClicked))
-        let doneButton = makeButton("完成", action: #selector(done))
+        let nextButton = makeButton("下一步", action: #selector(nextClicked), style: .primary)
+        let doneButton = makeButton("完成", action: #selector(done), style: .primary)
         self.skipStepButton = skipStepButton
         self.prevButton = prevButton
         self.nextButton = nextButton
@@ -192,7 +190,7 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
         let divider = NSView()
         divider.translatesAutoresizingMaskIntoConstraints = false
         divider.wantsLayer = true
-        divider.layer?.backgroundColor = NSColor.separatorColor.cgColor
+        divider.layer?.backgroundColor = SipTheme.Color.separator.cgColor
         return divider
     }
 
@@ -210,10 +208,10 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
         return stack
     }
 
-    private func textLabel(_ text: String, size: CGFloat = 13, color: NSColor = .labelColor) -> NSTextField {
+    private func textLabel(_ text: String, size: CGFloat = 13, color: NSColor = SipTheme.Color.textPrimary) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = NSFont.systemFont(ofSize: size)
+        label.font = SipTheme.Font.forSize(size)
         label.textColor = color
         label.lineBreakMode = .byTruncatingTail
         return label
@@ -222,8 +220,8 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
     private func noteLabel(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = NSFont.systemFont(ofSize: 11)
-        label.textColor = NSColor.secondaryLabelColor
+        label.font = SipTheme.Font.caption
+        label.textColor = SipTheme.Color.textSecondary
         label.lineBreakMode = .byWordWrapping
         label.maximumNumberOfLines = 2
         label.preferredMaxLayoutWidth = 440
@@ -233,22 +231,19 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
     private func sectionHeader(_ title: String) -> NSTextField {
         let label = NSTextField(labelWithString: title)
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        label.textColor = NSColor.secondaryLabelColor
+        label.font = SipTheme.Font.headline
+        label.textColor = SipTheme.Color.textSecondary
         return label
     }
 
-    private func makeButton(_ title: String, action: Selector) -> NSButton {
-        let button = NSButton(title: title, target: self, action: action)
-        button.bezelStyle = .rounded
-        button.translatesAutoresizingMaskIntoConstraints = false
-        return button
+    private func makeButton(_ title: String, action: Selector, style: SipButtonStyle = .secondary) -> NSButton {
+        SipButton.make(title, style: style, target: self, action: action)
     }
 
     private func makeTextField(key: SettingsField, width: CGFloat, placeholder: String = "") -> NSTextField {
         let field = NSTextField()
         field.translatesAutoresizingMaskIntoConstraints = false
-        field.font = NSFont.systemFont(ofSize: 13)
+        field.font = SipTheme.Font.body
         field.isEditable = true
         field.isSelectable = true
         field.isBezeled = true
@@ -273,7 +268,7 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
         controlStack.addArrangedSubview(control)
 
         if let key = key {
-            let errorLabel = textLabel("", size: 11, color: .systemRed)
+            let errorLabel = textLabel("", size: 11, color: SipTheme.Color.danger)
             errorLabel.isHidden = true
             errorLabel.maximumNumberOfLines = 2
             errorLabel.lineBreakMode = .byWordWrapping
@@ -330,7 +325,7 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
 
         let weightField = NSTextField()
         weightField.translatesAutoresizingMaskIntoConstraints = false
-        weightField.font = NSFont.systemFont(ofSize: 13)
+        weightField.font = SipTheme.Font.body
         weightField.isEditable = true
         weightField.isSelectable = true
         weightField.isBezeled = true
@@ -347,7 +342,7 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
         weightRow.addArrangedSubview(weightField)
         weightRow.addArrangedSubview(recommendButton)
 
-        let weightError = textLabel("", size: 11, color: .systemRed)
+        let weightError = textLabel("", size: 11, color: SipTheme.Color.danger)
         weightError.isHidden = true
         weightError.maximumNumberOfLines = 2
         weightError.lineBreakMode = .byWordWrapping
@@ -401,12 +396,12 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
         buttonRow.addArrangedSubview(settingsButton)
         stack.addArrangedSubview(buttonRow)
 
-        let deniedHint = textLabel("已拒绝：将降级为菜单栏角标提醒", size: 11, color: .systemOrange)
+        let deniedHint = textLabel("已拒绝：将降级为菜单栏角标提醒", size: 11, color: SipTheme.Color.warning)
         deniedHint.isHidden = true
         self.deniedHintLabel = deniedHint
         stack.addArrangedSubview(deniedHint)
 
-        let saveError = textLabel("", size: 11, color: .systemRed)
+        let saveError = textLabel("", size: 11, color: SipTheme.Color.danger)
         saveError.isHidden = true
         saveError.maximumNumberOfLines = 2
         saveError.lineBreakMode = .byWordWrapping
@@ -457,7 +452,7 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
     private func updateNotificationRow() {
         let auth = model.notificationAuthorization
         notificationStatusLabel?.stringValue = "通知权限：\(auth.displayName)"
-        notificationStatusLabel?.textColor = auth.canDeliver ? NSColor.secondaryLabelColor : NSColor.systemOrange
+        notificationStatusLabel?.textColor = auth.canDeliver ? SipTheme.Color.textSecondary : SipTheme.Color.warning
         requestNotificationButton?.isHidden = auth.canDeliver
         let denied = auth == .denied
         deniedHintLabel?.isHidden = !denied
@@ -502,7 +497,7 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
             }
         }
         for (field, textField) in textFields {
-            textField.textColor = errors[field] != nil ? NSColor.systemRed : NSColor.labelColor
+            textField.textColor = errors[field] != nil ? SipTheme.Color.danger : SipTheme.Color.textPrimary
         }
         updateNavButtons()
     }
@@ -726,15 +721,17 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
             self?.close()
         }
         let newWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 460),
-            styleMask: [.titled, .closable],
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 500),
+            styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false
         )
         newWindow.title = "饮刻 · 初次设置"
+        newWindow.contentMinSize = NSSize(width: 480, height: 420)
         newWindow.contentView = onboardingView.view
         newWindow.isReleasedWhenClosed = false
         newWindow.delegate = self
+        newWindow.standardWindowButton(.closeButton)?.keyEquivalent = "\u{1b}" 
         newWindow.center()
         newWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

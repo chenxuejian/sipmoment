@@ -9,12 +9,16 @@ final class PopoverController {
 
     private let popover = NSPopover()
     private let model: AppModel
+    /// 仅在 UI 走查（SIPMOMENT_DEBUG_OPEN=popover）时承载 PopoverView 的独立窗口。
+    private var debugWindow: NSWindow?
 
     init(model: AppModel) {
         self.model = model
-        popover.behavior = .transient
+        // 走查脚本用 .applicationDefined 避免 transient popover 因前台焦点切换自动关闭
+        popover.behavior = ProcessInfo.processInfo.environment["SIPMOMENT_DEBUG_OPEN"] == "popover"
+            ? .applicationDefined : .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.contentSize = NSSize(width: 336, height: 560)
+        popover.contentSize = NSSize(width: 360, height: 600)
         // Use pure AppKit view controller instead of NSHostingController
         let popoverVC = PopoverView(model: model)
         popover.contentViewController = popoverVC
@@ -30,8 +34,29 @@ final class PopoverController {
         }
     }
 
+    /// 走查专用：菜单栏图标被系统折叠时，用独立窗口呈现同一个 PopoverView 以便截图核验。
+    func showInDebugWindow() {
+        let vc = PopoverView(model: model)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 600),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "饮刻 · 面板（走查）"
+        window.contentMinSize = NSSize(width: 320, height: 480)
+        window.contentView = vc.view
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        debugWindow = window
+    }
+
     func close() {
         popover.performClose(nil)
+        debugWindow?.close()
+        debugWindow = nil
     }
 
     func toggle(relativeTo button: NSStatusBarButton) {
@@ -152,7 +177,7 @@ final class MenuBarController: NSObject {
             // 无通知权限时的降级角标（不得静默失败）
             button.title = " \(badgeCount)"
             button.imagePosition = .imageLeading
-            button.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            button.font = SipTheme.Font.number(11, weight: .medium)
         } else {
             button.title = ""
         }
@@ -162,7 +187,9 @@ final class MenuBarController: NSObject {
     }
 
     func showPopover() {
-        if let button = statusItem.button {
+        if ProcessInfo.processInfo.environment["SIPMOMENT_DEBUG_OPEN"] == "popover" {
+            popoverController?.showInDebugWindow()
+        } else if let button = statusItem.button {
             popoverController?.show(relativeTo: button)
         }
     }

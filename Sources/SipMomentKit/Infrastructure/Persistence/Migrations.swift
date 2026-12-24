@@ -130,6 +130,11 @@ public struct AppPaths {
     public var backupsDirectory: URL { baseDirectory.appendingPathComponent("Backups", isDirectory: true) }
 
     public static func standard() -> AppPaths {
+        // 允许用环境变量覆盖数据目录：UI 走查/回归脚本用它做数据隔离，不触碰真实记录。
+        if let override = ProcessInfo.processInfo.environment["SIPMOMENT_DATA_DIR"],
+           !override.isEmpty {
+            return AppPaths(baseDirectory: URL(fileURLWithPath: override, isDirectory: true))
+        }
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")

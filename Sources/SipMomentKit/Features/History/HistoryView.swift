@@ -55,8 +55,8 @@ final class HistoryBarChartView: NSView {
         if summaries.isEmpty || maxTotal <= 0 {
             let text = "暂无记录" as NSString
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 12),
-                .foregroundColor: NSColor.secondaryLabelColor,
+                .font: SipTheme.Font.subhead,
+                .foregroundColor: SipTheme.Color.textSecondary,
             ]
             let size = text.size(withAttributes: attrs)
             text.draw(
@@ -76,7 +76,7 @@ final class HistoryBarChartView: NSView {
         let goalY = baselineY - CGFloat(Double(goal) / maxValue) * chartRect.height
         if let ctx = NSGraphicsContext.current?.cgContext {
             ctx.saveGState()
-            ctx.setStrokeColor(NSColor.secondaryLabelColor.withAlphaComponent(0.6).cgColor)
+            ctx.setStrokeColor(SipTheme.Color.textSecondary.withAlphaComponent(0.6).cgColor)
             ctx.setLineWidth(1)
             ctx.setLineDash(phase: 0, lengths: [3, 3])
             ctx.move(to: CGPoint(x: chartRect.minX, y: goalY))
@@ -87,8 +87,8 @@ final class HistoryBarChartView: NSView {
 
         let goalText = "目标 \(goal) ml" as NSString
         let goalAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .font: SipTheme.Font.caption,
+            .foregroundColor: SipTheme.Color.textSecondary,
         ]
         let goalSize = goalText.size(withAttributes: goalAttrs)
         let goalTextY = max(0, goalY - goalSize.height - 1)
@@ -107,8 +107,8 @@ final class HistoryBarChartView: NSView {
             let rect = CGRect(x: x, y: baselineY - barHeight, width: barWidth, height: barHeight)
 
             let color: NSColor = summary.metGoal
-                ? NSColor.controlAccentColor
-                : NSColor.secondaryLabelColor.withAlphaComponent(0.45)
+                ? SipTheme.Color.brand
+                : SipTheme.Color.textSecondary.withAlphaComponent(0.45)
             color.setFill()
 
             let radius = min(2, barWidth / 2, barHeight / 2)
@@ -126,8 +126,8 @@ final class HistoryBarChartView: NSView {
 
         // 日期标注
         let dateAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .font: SipTheme.Font.caption,
+            .foregroundColor: SipTheme.Color.textSecondary,
         ]
         for (index, summary) in summaries.enumerated() {
             let shouldLabel: Bool
@@ -171,25 +171,25 @@ final class HistoryDayCellView: NSTableCellView {
     }
 
     private func setup() {
-        let mono = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        let mono = SipTheme.Font.number(11)
 
-        dateLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        dateLabel.textColor = NSColor.labelColor
+        dateLabel.font = SipTheme.Font.number(11, weight: .medium)
+        dateLabel.textColor = SipTheme.Color.textPrimary
         dateLabel.alignment = .left
 
         amountLabel.font = mono
-        amountLabel.textColor = NSColor.labelColor
+        amountLabel.textColor = SipTheme.Color.textPrimary
         amountLabel.alignment = .right
 
         percentLabel.font = mono
-        percentLabel.textColor = NSColor.secondaryLabelColor
+        percentLabel.textColor = SipTheme.Color.textSecondary
         percentLabel.alignment = .right
 
-        metLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        metLabel.font = SipTheme.Font.number(11, weight: .semibold)
         metLabel.alignment = .center
 
         countLabel.font = mono
-        countLabel.textColor = NSColor.secondaryLabelColor
+        countLabel.textColor = SipTheme.Color.textSecondary
         countLabel.alignment = .left
         countLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         countLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -231,7 +231,7 @@ final class HistoryDayCellView: NSTableCellView {
         let percent = Int((summary.achievementRate * 100).rounded())
         percentLabel.stringValue = "\(percent)%"
         metLabel.stringValue = summary.metGoal ? "✓" : "—"
-        metLabel.textColor = summary.metGoal ? NSColor.systemGreen : NSColor.tertiaryLabelColor
+        metLabel.textColor = summary.metGoal ? SipTheme.Color.success : SipTheme.Color.textTertiary
         countLabel.stringValue = "\(summary.entryCount) 条"
     }
 }
@@ -264,10 +264,10 @@ final class HistoryView: NSViewController, NSTableViewDataSource, NSTableViewDel
     }
 
     override func loadView() {
-        let frame = NSRect(x: 0, y: 0, width: 500, height: 300)
+        let frame = NSRect(x: 0, y: 0, width: 640, height: 420)
         view = NSView(frame: frame)
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        view.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
 
         setupUI()
         subscribe()
@@ -287,8 +287,8 @@ final class HistoryView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
         let summary = NSTextField(labelWithString: "")
         summary.translatesAutoresizingMaskIntoConstraints = false
-        summary.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        summary.textColor = NSColor.secondaryLabelColor
+        summary.font = SipTheme.Font.number(11, weight: .medium)
+        summary.textColor = SipTheme.Color.textSecondary
         summary.alignment = .right
         summary.lineBreakMode = .byTruncatingTail
         summary.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -309,7 +309,7 @@ final class HistoryView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
         let table = NSTableView()
         table.headerView = nil
-        table.rowHeight = 22
+        table.rowHeight = 28
         table.intercellSpacing = NSSize(width: 0, height: 2)
         table.backgroundColor = .clear
         table.selectionHighlightStyle = .none
@@ -319,7 +319,7 @@ final class HistoryView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("day"))
         column.resizingMask = .autoresizingMask
-        column.width = 480
+        column.width = 560
         table.addTableColumn(column)
         table.delegate = self
         table.dataSource = self
@@ -340,7 +340,7 @@ final class HistoryView: NSViewController, NSTableViewDataSource, NSTableViewDel
             chart.topAnchor.constraint(equalTo: segment.bottomAnchor, constant: 6),
             chart.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             chart.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            chart.heightAnchor.constraint(equalToConstant: 108),
+            chart.heightAnchor.constraint(equalToConstant: 120),
 
             scrollView.topAnchor.constraint(equalTo: chart.bottomAnchor, constant: 4),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),

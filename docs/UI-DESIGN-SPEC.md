@@ -1,0 +1,532 @@
+# 饮刻 SipMoment — 界面设计优化方案与设计规范 v1.0
+
+> 适用版本：v2.1（UI 设计优化落地，319 用例 / 27 套件）
+> 落地状态：**P0 / P1 / P2 全部完成**（见第 7 节清单与文末「落地记录」）
+> 范围：视觉（字体 / 配色 / 图标 / 动效）、布局、交互细节、多屏适配、协作流程
+> 不改动：`Domain/` 层零改动，零网络约束与 `scripts/assert-no-network.sh` 校验继续成立
+
+---
+
+## 1. 现状审计（问题清单）
+
+对 `Sources/SipMomentKit/Features/` 下 8 个界面文件（约 5,000 行）做了样式采集，问题集中在「无统一 Token」与「固定像素布局」两类：
+
+### 1.1 视觉层问题
+
+| 编号 | 现象 | 证据 | 影响 |
+|---|---|---|---|
+| V1 | 颜色直接散落在视图代码里，无品牌主色 | `NSColor.secondaryLabelColor` 45 处、`systemOrange` 11 处、`windowBackgroundColor` 7 处、`systemGreen` 6 处、`white` 8 处、`black` 6 处、`systemRed` 4 处、`separatorColor` 4 处、`controlBackgroundColor` 5 处 | 换肤/调色要改 8 个文件；浅色深色下观感不一致 |
+| V2 | 全屏遮罩写死深色 | `OverlayViews.swift:293` `NSColor(red: 0.06, green: 0.09, blue: 0.13, alpha: 0.92)` | 系统浅色模式下突兀，无法随外观联动 |
+| V3 | 悬浮卡写死白色半透明 | `OverlayViews.swift:130` `NSColor.white.withAlphaComponent(0.08)` | 浅色背景上几乎不可见 |
+| V4 | 字号不成阶梯 | 9 / 10 / 11 / 12 / 13 / 14 / 15 / 16 / 30 / 44 共 10 档，`systemFont(ofSize: 11)` 17 处、`12` 15 处 | 层级混乱；9pt 在非 Retina 屏不可读 |
+| V5 | 强调色语义混乱 | 同一屏里 `systemOrange`（暂停态）、`systemGreen`（达标）、`controlAccentColor`（焦点）三种语义并存 | 用户分不清「品牌色 / 状态色 / 系统色」 |
+| V6 | 圆角只有一处（6 / 10 / 14 三种） | `cornerRadius` 仅 4 处命中 | 卡片、按钮、浮层圆角不统一，视觉不"成套" |
+| V7 | 菜单栏角标与进度弧对比不足 | `ProgressRingRenderer.swift:25` 轨道 alpha 0.28、进度 1.0、角标 4.4pt | 菜单栏密集时角标易被忽略 |
+
+### 1.2 布局层问题
+
+| 编号 | 现象 | 证据 |
+|---|---|---|
+| L1 | 窗口尺寸全部固定，不可缩放 | 设置窗 `700×620`（`SettingsView.swift:107,1200`）、Popover `336×560`（`PopoverView.swift:204`）、引导页 `520×460`（`OnboardingView.swift:82,729`）、历史 `500×300`（`HistoryView.swift:267`）、诊断 `500×400`（`DiagnosticsView.swift:57`） |
+| L2 | 间距非 4 的倍数 | Popover `rootStack.spacing = 7`、上下内边距 10、左右 14；设置页 12 / 16 混用 |
+| L3 | 固定高度约束多 | 26 / 40 / 30 / 24 / 22 / 52 / 400 / 300 / 120 共 9 种；行高 26 与系统控件 22 不对齐 |
+| L4 | 固定宽度约束多 | 280 / 180 / 170 / 140 / 130 / 120 / 110 / 86 / 80 / 60 / 42 / 22 / 16 共 13 种，文字一长就截断或撑破 |
+| L5 | 无滚动兜底 | 设置页仅部分 Tab 包了 `ScrollView`；小屏或辅助功能大字号下内容会被裁掉 |
+| L6 | 底部操作区不固定 | 设置页「保存/还原」在滚动内容末尾，长 Tab 需要滚到底才能保存 |
+
+### 1.3 交互层问题
+
+| 编号 | 现象 |
+|---|---|
+| I1 | 按钮无主次层级：Popover 底部「记录」「撤销上次」「收起到后台」视觉权重接近 |
+| I2 | 图标按钮缺 `accessibilityLabel`（`OverlayViews` 关闭按钮、设置页若干 `NSButton` 仅设 `title` 或 `image`） |
+| I3 | 输入校验只在 `controlTextDidChange` 打红字，缺行内错误文案与失焦校验 |
+| I4 | Toast 无统一时长与出入场动效 |
+| I5 | 快捷键不成体系（仅 ⌘Q 被接管、⌘W 未接管，⌘, 未绑定设置） |
+| I6 | 无「减少动效 / 增强对比度」适配 |
+
+---
+
+## 2. 协作分工与衔接（美工工程师 ↔ 前端设计工程师）
+
+两条线**并行开工、契约交接、双人走查**，不是「设计稿 → 丢给开发」的单向流水线。
+
+### 2.1 职责边界
+
+| 维度 | 美工工程师（视觉设计） | 前端设计工程师（UI 实现） |
+|---|---|---|
+| 负责 | 色板、字体阶梯、图标、动效曲线、各界面高保真规格、深浅色截图走查 | Design Token 代码化、组件库、布局约束、交互状态机、多屏适配、键盘可达性 |
+| 产出物 | `design-tokens.json`（唯一事实源）、SF Symbols 选型表、界面规格卡（标注图）、视觉验收报告 | `UI/Theme.swift`、`UI/Components.swift`、改造后界面、UI 回归脚本 |
+| 不做 | 不写布局约束代码、不改业务逻辑 | 不私自定义色值/字号/间距，一切引用 Token；不改 `Domain/` |
+
+### 2.2 三段式衔接流程
+
+```
+① Token 定稿          ② 组件契约              ③ 双人走查
+美工 → design-tokens.json    美工 → 组件规格卡        前端提交 PR
+前端 → UI/Theme.swift        前端 → UI/Components.swift  美工按视觉清单截图比对
+双方签字冻结                  命名一一对应              前端跑交互回归
+                                                      ↓
+                                              差异清单 → 修复 → 复审 → 合并
+```
+
+**硬规则（Single Source of Truth）**
+1. 任何颜色、字号、间距、圆角、阴影、动效时长，**必须先在 Token 表登记**，再在代码中引用；禁止出现裸值。
+2. `UI/Theme.swift` 是唯一实现入口，命名为 `SipTheme.Color.* / SipTheme.Font.* / SipTheme.Space.* / SipTheme.Radius.* / SipTheme.Motion.*`。
+3. 组件命名与规格卡一一对应：规格卡叫 `SipCard`，代码里就是 `SipCard`，禁止别名。
+4. 走查不通过时，由美工出「差异清单」（位置 + 期望值 + 实际值 + 截图），前端只改差异，不重构。
+
+### 2.3 交接节奏（RACI）
+
+| 阶段 | 美工 | 前端 | 主理人 |
+|---|---|---|---|
+| Token 定稿 | R（主责） | C（评审可行性） | A（签字） |
+| 组件规格卡 | R | C | A |
+| 实现 | I（知会） | R | A |
+| 视觉走查 | R | C（修差异） | A |
+| 交互回归 | I | R | A |
+| 合入主干 | I | R | A |
+
+> R=Responsible 主责 / A=Accountable 签字 / C=Consulted 咨询 / I=Informed 知会
+
+---
+
+## 3. Design Tokens 规范
+
+### 3.1 颜色（语义化 + 动态适配浅色/深色）
+
+全部用 `NSColor(name:dynamicProvider:)` 定义，跟随系统外观自动切换。
+
+**品牌色（Brand）**
+
+| Token | 浅色 | 深色 | 用途 |
+|---|---|---|---|
+| `brand` | `#1F7AEC` | `#4D9BFF` | 进度弧、主按钮、选中态、链接 |
+| `brandHover` | `#1A6CD4` | `#66A9FF` | 主按钮悬停 |
+| `brandPressed` | `#155BB5` | `#3A87E8` | 主按钮按下 |
+| `brandSoft` | `brand @ 10%` | `brand @ 16%` | 品牌色浅底（pill、选中行背景） |
+
+**语义状态色**
+
+| Token | 浅色 | 深色 | 用途 |
+|---|---|---|---|
+| `success` | `#28A745` | `#34C759` | 达标、保存成功 |
+| `warning` | `#E08600` | `#FF9F0A` | 暂停、额度不足、注意 |
+| `danger` | `#D93025` | `#FF453A` | 校验错误、清空数据、删除 |
+| `info` | 同 `brand` | 同 `brand` | 提示条 |
+
+> 约定：系统 `controlAccentColor` **只**用于系统原生控件（复选框勾选、焦点环、Popover 箭头），不参与业务语义。
+
+**文本层级**
+
+| Token | 取值 | 用途 |
+|---|---|---|
+| `textPrimary` | `labelColor` | 标题、数值、正文 |
+| `textSecondary` | `secondaryLabelColor` | 说明、单位、次要标签 |
+| `textTertiary` | `tertiaryLabelColor` | 占位符、禁用态 |
+| `textOnBrand` | 固定 `#FFFFFF`（浅深一致） | 品牌色底上的文字 |
+
+**表面层级**
+
+| Token | 取值 | 用途 |
+|---|---|---|
+| `surfaceWindow` | `windowBackgroundColor` | 窗口底、Popover 底 |
+| `surfaceCard` | `controlBackgroundColor` | 卡片、输入框底 |
+| `surfaceElevated` | 浅 `#FFFFFF` / 深 `#2C2C2E` | 悬浮卡、弹出层 |
+| `surfaceSunken` | 浅 `#F5F5F7` / 深 `#1C1C1E` | 分组底、列表底 |
+| `surfaceOverlay` | 浅 `#FFFFFF @ 0.86` / 深 `#0F1620 @ 0.92` | 全屏遮罩（替换硬编码深色） |
+| `separator` | `separatorColor` | 分隔线 |
+| `separatorStrong` | `separatorColor @ 1.6x`（或 `quaternaryLabelColor`） | 卡片描边 |
+
+### 3.2 字体阶梯
+
+字族：`SF Pro Text`（西文/数字，系统自动）+ `PingFang SC`（中文回退）。数字统一用 `monospacedDigitSystemFont`，防止倒计时/水量跳变。
+
+| Token | 字号 / 字重 | 行高 | 用途 |
+|---|---|---|---|
+| `display` | 56 / semibold，等宽数字 | 64 | 全屏遮罩倒计时 |
+| `title1` | 34 / semibold | 42 | 全屏遮罩主标题 |
+| `title2` | 22 / semibold | 28 | 引导页标题、空态标题 |
+| `title3` | 17 / semibold | 24 | Popover 标题「饮刻」、设置页页标题 |
+| `headline` | 14 / semibold | 20 | 卡片标题、分组标题 |
+| `body` | 13 / regular | 18 | 设置项正文、按钮 |
+| `subhead` | 12 / medium | 16 | 次要正文、紧凑按钮、表格行 |
+| `caption` | 11 / regular | 14 | 说明文字、单位、计数 |
+| `footnote` | 10 / medium | 12 | 仅限徽标/角标数字，**禁止用于正文** |
+
+规则：
+- 正文最小 11pt，`9pt` 两处（`OverlayViews`、`HistoryView`）全部提升到 11pt。
+- 字重只用 `regular / medium / semibold` 三档，不出现 `bold`。
+- 大字号辅助功能：提供 `SipTheme.Font.scaled(_:)`，按 `NSFont.systemFontSize / 13.0` 比例缩放。
+
+### 3.3 间距（4pt 网格）
+
+| Token | 值 | 用途 |
+|---|---|---|
+| `space1` | 4 | 图标与文字间距、微调 |
+| `space2` | 8 | 控件内间距、行内元素 |
+| `space3` | 12 | 表单行间距、列表项间距 |
+| `space4` | 16 | 页面内边距、分组间距 |
+| `space5` | 20 | 卡片内边距 |
+| `space6` | 24 | 区块间距 |
+| `space8` | 32 | 页面级留白 |
+
+> 现状 `rootStack.spacing = 7`、内边距 `10 / 14` 全部改为 8 的倍数或 4 的倍数（页面内边距 16、区块 16、行 8）。
+
+### 3.4 圆角 / 描边 / 阴影
+
+| Token | 值 | 用途 |
+|---|---|---|
+| `radiusSm` | 6 | 输入框、小按钮、pill 内的徽标 |
+| `radiusMd` | 10 | 卡片、分组容器 |
+| `radiusLg` | 14 | 窗口内浮层、悬浮卡 |
+| `radiusXl` | 18 | 全屏遮罩主卡 |
+| `radiusPill` | 999 | 胶囊按钮、状态标签 |
+
+| Token | 值 | 用途 |
+|---|---|---|
+| `shadowCard` | `black @ 0.06`，radius 6，y −2 | 卡片 |
+| `shadowFloat` | `black @ 0.18`，radius 24，y −8 | 悬浮卡、Popover 内容 |
+| `shadowOverlay` | `black @ 0.35`，radius 40，y −12 | 全屏遮罩主卡 |
+
+> 深色模式下阴影减弱 40%（`black @ 0.10`），改用 1px 高光描边（`white @ 0.08`）区分层级。
+
+### 3.5 动效
+
+| Token | 时长 | 曲线 | 用途 |
+|---|---|---|---|
+| `motionFast` | 120ms | easeOut | 按钮按下、hover、开关切换 |
+| `motionBase` | 200ms | easeInOut | Toast 出入场、折叠展开 |
+| `motionSlow` | 320ms | easeOut | 全屏遮罩淡入、进度环数值变化 |
+
+规则：
+- 所有动效必须先判断 `NSWorkspace.shared.accessibilityDisplayShouldReduceMotion`，为 true 时直接跳变（时长置 0）。
+- 进度环数值变化用 `motionSlow` 插值，避免数字突跳。
+
+### 3.6 图标规范
+
+**菜单栏图标**（`ProgressRingRenderer`，模板图 `isTemplate = true`）
+
+| 参数 | 现值 | 新值 |
+|---|---|---|
+| 画布 | 18×18 | 19×19（系统菜单栏标准 18–22 区间取中） |
+| 线宽 | 2.4 | 2.6 |
+| 轨道 alpha | 0.28 | 0.22（更轻，突出进度） |
+| 进度弧 | 1.0 | 1.0 |
+| 线帽 | round | round（保持） |
+| 暂停态 | 双竖线 | 双竖线，间距 0.36r，高 1.0r（更醒目） |
+| 达标态 | 中心实心点 | 中心实心点 0.42r |
+| 角标 | 直径 4.4 | 直径 5.0，外圈留 1px 透明环（避免与进度弧粘连） |
+
+**功能图标**（SF Symbols）
+
+| 场景 | 符号 | 字号 / 字重 | 颜色 |
+|---|---|---|---|
+| 喝水 | `drop.fill` | 14 / medium | `brand` |
+| 护眼远眺 | `eye` | 14 / medium | `brand` |
+| 久坐起身 | `figure.stand` | 14 / medium | `brand` |
+| 拉伸 | `figure.flexibility` | 14 / medium | `textSecondary` |
+| 颈肩姿势 | `figure.seated.side` | 14 / medium | `textSecondary` |
+| 呼吸放松 | `wind` | 14 / medium | `textSecondary` |
+| 微休息 | `cup.and.saucer` | 14 / medium | `textSecondary` |
+| 专注 | `timer` | 14 / medium | `textSecondary` |
+| 作息 | `moon.stars` | 14 / medium | `textSecondary` |
+| 屏幕时间 | `desktopcomputer` | 14 / medium | `textSecondary` |
+| 户外光照 | `sun.max` | 14 / medium | `textSecondary` |
+| 设置 | `gearshape` | 14 / regular | `textSecondary` |
+| 暂停 | `pause.circle` | 14 / regular | `warning` |
+| 静默 | `bell.slash` | 14 / regular | `textSecondary` |
+| 专注中 | `scope` | 14 / regular | `brand` |
+| 收起后台 | `arrow.down.right.and.arrow.up.left` | 14 / regular | `textSecondary` |
+| 空态 | `drop` | 40 / light | `textTertiary` |
+
+规则：
+- 所有图标按钮必须设置 `accessibilityLabel`；纯装饰图标 `accessibilityElement = false`。
+- 图标与文字基线对齐用 `NSImage.alignmentRect`，禁止用固定 padding 硬凑。
+- 图标尺寸用 `NSImage.SymbolConfiguration(pointSize:weight:)` 生成，禁止缩放位图。
+
+---
+
+## 4. 各界面优化规格
+
+### 4.1 菜单栏图标
+
+- 尺寸 19×19，线宽 2.6，轨道 alpha 0.22。
+- 角标直径 5.0，外圈留白。
+- 增加 `accessibilityLabel`：「已喝 X ml，目标 Y ml」/「已暂停」/「已达标」。
+- 悬停 tooltip 显示进度百分比（`NSStatusItem.button.toolTip`）。
+
+### 4.2 Popover（336×560 → 360×600，最小 320×480）
+
+| 区域 | 现状 | 优化 |
+|---|---|---|
+| 根栈 | spacing 7，内边距 10/14 | spacing 12，内边距 16 |
+| 标题行 | 16 semibold + 11 日期 | 17 semibold + 12 日期，日期用 `textSecondary` |
+| 进度环 | 120×120，自绘 | 132×132，轨道 `brand @ 0.15`，进度 `brand`，数值用等宽数字 |
+| 关键数字 | 3 列 `fillEqually` | 保持 3 列，数值 20 semibold 等宽，标签 11 `textSecondary` |
+| 期望值 | 11 `textSecondary` | 保持，行距 +2 |
+| 下次提醒 | 12 `textSecondary` | 13 `textSecondary`，前置 `clock` 图标 |
+| 暂停行 | 两个等宽按钮，高 26 | 胶囊按钮组，高 30，主操作「暂停 1 小时」描边 + 「暂停今天」文字按钮 |
+| 静默/专注行 | 两个等宽按钮，高 26 | 胶囊按钮组，高 30；静默中显示 `warning` 色胶囊「静默中 · 恢复」 |
+| 快捷记录 | 动态重建按钮 | 按钮高 40，圆角 `radiusMd`，hover 提升到 `brandSoft` 底 |
+| 自定义输入 | 高 24，宽 ≥70 | 高 32，宽 ≥80，圆角 `radiusSm`，`monospacedDigit` |
+| 今日记录列表 | 表格 + 空态文案 | 保留表格；空态加 40pt `drop` 图标 + 「今天还没有记录」`caption` |
+| 底部 | 「收起到后台」与主操作同级 | 主操作「记录一杯」填充 `brand`；「收起到后台」降为 `textSecondary` 文字按钮，tooltip 说明右键可彻底退出 |
+
+### 4.3 设置窗口（700×620 → 760×660，最小 680×560）
+
+- 窗口可缩放：`styleMask` 加 `.resizable`，`contentMinSize = 680×560`，默认 760×660。
+- 顶部 Tab 保留（6 个），Tab 标题用 `body`，选中态底部 2px `brand` 指示条。
+- 每个 Tab 统一包 `ScrollView`，垂直自适应；**底部「保存 / 还原默认」固定在窗口底部**（不随滚动）。
+- 表单行：标题列固定 160pt（`textSecondary`），控件列自适应；输入框右对齐、等宽数字、高 28、圆角 `radiusSm`。
+- 分组用卡片：`surfaceCard` 底、`radiusMd`、内边距 20、组标题 `headline` + 上下间距 8/12。
+- 校验错误：输入框描边 `danger` 1px + 行内 11pt `danger` 文案，不弹窗。
+
+### 4.4 健康提醒 Tab（11 类清单）
+
+- 表头说明条：`surfaceSunken` 底、`radiusSm`、11pt `textSecondary`，说明「强弹窗最小间隔 20–45 分钟」。
+- 每类一行卡片：`[图标 14] [名称 13] [层级 pill] ......... [间隔输入 60] 分钟 [启用开关]`；A 级在 pill 后加 `全屏` 徽标（`brandSoft` 底 + `brand` 字）。
+- 层级 pill：强弹窗 = `danger @ 10%` 底 / `danger` 字；引导弹窗 = `warning @ 10%` / `warning`；温和提示 = `textSecondary @ 10%` / `textSecondary`。
+- 行高 44，行间距 8；关闭态整行 `textTertiary` + 开关灰化。
+- 「一键静默 / 恢复」放在 Tab 顶部操作条右侧，不占独立行。
+
+### 4.5 引导页（520×460 → 560×500）
+
+- 顶部步骤指示器：圆点 6pt，当前步 `brand`，已完成 `brand @ 0.5`，未到 `separator`。
+- 标题 `title2`，正文 `body` `textSecondary`，行宽 ≤ 420。
+- 主按钮填充 `brand`，宽 ≥ 140，高 36；次按钮文字按钮。
+- 窗口 `contentMinSize = 480×420`，可缩放。
+
+### 4.6 历史视图（500×300 → 640×420）
+
+- 可缩放，最小 560×360；表格行高 32，斑马纹用 `surfaceSunken`。
+- 顶部日期选择器用系统 `NSDatePicker`，统一样式。
+- 空态：40pt `calendar` 图标 + `caption` 文案。
+
+### 4.7 诊断视图（500×400 → 640×480）
+
+- 日志区用 `NSFont.monospacedSystemFont(ofSize: 11)`，`surfaceSunken` 底，`radiusMd`。
+- 「复制诊断信息」主按钮填充 `brand`；其余次要。
+- 可缩放，最小 560×400。
+
+### 4.8 全屏遮罩（强弹窗）
+
+| 元素 | 现状 | 优化 |
+|---|---|---|
+| 背景 | 写死深色 0.92 | `surfaceOverlay` 动态色（浅色半透明白 / 深色深蓝黑），叠加 `NSVisualEffectView` 可选 |
+| 主标题 | 30 semibold | 34 semibold（`title1`） |
+| 详情 | 15 regular | 15 regular，`textSecondary`，行宽 ≤ 620 |
+| 倒计时 | 44 semibold | 56 semibold，等宽数字（`display`） |
+| 确认按钮 | 高 40，宽 ≥170 | 高 44，宽 ≥180，填充 `brand`，`radiusPill` |
+| 稍后按钮 | 高 40，宽 ≥160 | 高 44，宽 ≥160，描边 `separatorStrong`，文字 `textPrimary` |
+| 长按跳过条 | 高 52，宽 280 | 高 48，宽 300，圆角 `radiusPill`，底色 `white @ 0.12`（深）/ `black @ 0.06`（浅） |
+| 主卡 | 无 | 可选：`surfaceElevated` + `radiusXl` + `shadowOverlay`，内边距 32，最大宽 760 |
+| 多屏 | 仅主屏 | 所有屏幕各建一个遮罩窗口（配置项 `allScreens` 默认 true） |
+
+### 4.9 悬浮卡（轻量提示）
+
+- 宽 360，圆角 `radiusLg`（14→16 统一取 `radiusLg`），`surfaceElevated` 底，`shadowFloat`。
+- 标题 14 semibold、正文 12 `textSecondary`、信息值 15 semibold 等宽。
+- 按钮：主「记一杯」填充 `brand`（高 32），次「稍后」描边；关闭按钮 24×24，`accessibilityLabel = "关闭"`。
+
+---
+
+## 5. 交互细节规范
+
+### 5.1 按钮状态机
+
+| 状态 | 视觉 | 说明 |
+|---|---|---|
+| normal | 填充 `brand` / 描边 `separatorStrong` / 无底文字 | 三种变体：primary / secondary / ghost |
+| hover | 填充 `brandHover`；描边底色 `surfaceSunken`；文字 `textPrimary` | 120ms 过渡 |
+| pressed | 填充 `brandPressed`；整体透明度 0.85 | 即时 |
+| disabled | 填充 `brand @ 0.35`，文字 `textTertiary` | 不响应 hover |
+| focus | 外扩 2px 系统 `controlAccentColor` 焦点环 | 键盘 Tab 到达时显示 |
+
+### 5.2 键盘与快捷键
+
+| 快捷键 | 行为 | 范围 |
+|---|---|---|
+| `Tab / Shift+Tab` | 焦点在可交互控件间顺序移动 | 所有窗口 |
+| `Return` | 触发默认按钮（保存 / 记录 / 确认） | 设置窗、Popover、全屏遮罩 |
+| `Esc` | 关闭 Popover / 设置窗 / 引导页 | 全屏遮罩**不**响应 Esc（保持长按跳过，防误触） |
+| `⌘,` | 打开设置 | 全局 |
+| `⌘W` | 收起窗口到后台 | 全局 |
+| `⌘Q` | 收起到后台（非退出） | 全局 |
+| `⌘⌥Q` | 彻底退出 | 全局 |
+
+> 焦点顺序按视觉从上到下、从左到右；`nextKeyView` 显式串联。
+
+### 5.3 反馈
+
+- **Toast**：`surfaceElevated` + `radiusMd` + `shadowFloat`，居中底部，停留 1.8s，`motionBase` 淡入淡出；同屏只保留一条，新消息替换旧消息。
+- **保存成功**：Toast「已保存」，不弹窗。
+- **危险操作**（清空数据）：`NSAlert` 二次确认，按钮文案具体化（「清空全部记录」而非「确定」）。
+- **校验**：失焦即校验；错误文案紧跟输入框下方；修正后立即清除。
+- **进度环**：数值变化 `motionSlow` 插值；达标时中心点 `success` 色 + 一次 0.2s 脉冲。
+
+### 5.4 可访问性
+
+- 所有图标按钮 `accessibilityLabel`；进度环 `accessibilityValue = "已喝 X ml，目标 Y ml"`。
+- 最小可点击区域 28×28（关闭按钮从 22 提升到 24，仍小于标准，故加 `contentInsets` 扩大热区）。
+- 尊重系统设置：
+  - `accessibilityDisplayShouldReduceMotion` → 动效时长 0
+  - `accessibilityDisplayShouldReduceTransparency` → 遮罩改为不透明纯色
+  - `accessibilityDisplayShouldIncreaseContrast` → 分隔线/描边加粗到 1.5px，文字提升到 `textPrimary`
+
+### 5.5 鼠标
+
+- 遵循 macOS 惯例：按钮不设 `pointingHand` 光标（仅文本链接使用）。
+- 表格行 hover 显示 `surfaceSunken` 底。
+
+---
+
+## 6. 多屏与尺寸适配规范
+
+### 6.1 支持范围
+
+| 维度 | 范围 |
+|---|---|
+| 逻辑分辨率 | 1024×640（最小）～ 6016×3384（Pro Display XDR） |
+| 缩放 | 默认 / 更大文本 / 更多空间 三档 |
+| Retina | 1x / 2x 均需清晰（矢量图标 + `contentsScale`） |
+| 多屏 | 主屏 + 外接屏；全屏遮罩默认全屏显示 |
+
+### 6.2 适配策略（按优先级）
+
+1. **可缩放优先**：所有独立窗口加 `.resizable` 并设 `contentMinSize`，禁止写死 `frame`。
+   - 设置窗 min 680×560 / 默认 760×660
+   - 引导页 min 480×420 / 默认 560×500
+   - 历史 min 560×360 / 默认 640×420
+   - 诊断 min 560×400 / 默认 640×480
+2. **滚动兜底**：设置页每个 Tab 包 `NSScrollView`；Popover 根栈高度超 600 时启用滚动。
+3. **约束优先级**：
+   - 文本 `setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)`
+   - 按钮 `.required`
+   - 宽度用 `greaterThanOrEqualTo` + `lessThanOrEqualTo` 双约束，不用 `equalToConstant`
+4. **内容最大宽度**：全屏遮罩主卡 `min(760, screen.width * 0.62)`；引导页正文 `min(420, width - 64)`。
+5. **多屏**：全屏遮罩遍历 `NSScreen.screens`，每屏一个窗口，主屏用 `NSScreen.main` 定位；Popover 跟随菜单栏图标所在屏。
+6. **字体缩放**：`SipTheme.Font.scaled` 基准 13pt，按 `NSFont.systemFontSize / 13` 比例放大；放大后布局用 `>=` 约束 + 滚动，不裁切。
+7. **矢量清晰**：图标全部用 SF Symbols；自绘进度环按 `backingScaleFactor` 重绘，不缩放位图。
+
+### 6.3 断点表
+
+| 界面 | 最小 | 默认 | 最大 | 超限行为 |
+|---|---|---|---|---|
+| Popover | 320×480 | 360×600 | 420×700 | 纵向滚动 |
+| 设置窗 | 680×560 | 760×660 | 无 | 表单列拉伸，标题列固定 160 |
+| 引导页 | 480×420 | 560×500 | 720×640 | 正文换行 |
+| 历史 | 560×360 | 640×420 | 无 | 表格滚动 |
+| 诊断 | 560×400 | 640×480 | 无 | 日志区滚动 |
+| 全屏遮罩 | 跟随屏幕 | 跟随屏幕 | 主卡宽 ≤760 | 主卡居中，文字换行 |
+| 悬浮卡 | 320 | 360 | 400 | 正文换行 |
+
+---
+
+## 7. 落地任务清单
+
+### P0（视觉统一，必须先做）
+
+| # | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| P0-1 | 新建 `UI/Theme.swift`：Color / Font / Space / Radius / Shadow / Motion 六组 Token | 新增 | 编译通过，Token 命名与第 3 节一致 |
+| P0-2 | 全量替换硬编码颜色为 `SipTheme.Color.*`（`secondaryLabelColor` 45 处、`systemOrange` 11 处等） | 8 个界面文件 | 全局 grep 无裸 `NSColor.` 业务色 |
+| P0-3 | 字号全部走 `SipTheme.Font.*`，9pt 提升到 11pt | 8 个界面文件 | 无 `systemFont(ofSize:)` 裸调用 |
+| P0-4 | 间距统一为 4 的倍数（Popover rootStack 7→12、内边距 10/14→16） | PopoverView | 无 7/10/14 等非网格值 |
+| P0-5 | 按钮主次层级：主按钮填充 `brand`，次按钮描边，文字按钮 ghost | PopoverView / SettingsView / OverlayViews | 每屏主操作唯一 |
+| P0-6 | 图标按钮补 `accessibilityLabel`；进度环补 `accessibilityValue` | OverlayViews / SettingsView / PopoverView | 辅助功能检查器无未命名控件 |
+| P0-7 | 菜单栏进度环视觉微调（19pt / 2.6 线宽 / 轨道 0.22 / 角标 5.0） | ProgressRingRenderer | 浅色深色菜单栏均清晰 |
+
+### P1（布局与组件化）
+
+| # | 任务 | 文件 | 验收 |
+|---|---|---|---|
+| P1-1 | 新建 `UI/Components.swift`：`SipCard` / `SipButton` / `SipPill` / `SipFormRow` / `SipSectionHeader` | 新增 | 各界面复用，无重复工厂方法 |
+| P1-2 | 设置窗可缩放 + 底部操作条固定 + 各 Tab 滚动兜底 | SettingsView | 最小 680×560 无截断，长 Tab 可滚且保存按钮常驻 |
+| P1-3 | 健康提醒 Tab 卡片化（行高 44、层级 pill、A 级「全屏」徽标） | SettingsView | 11 行信息层级清晰，开关/输入不挤 |
+| P1-4 | 全屏遮罩视觉升级（`surfaceOverlay` 动态色、主卡 `radiusXl`、倒计时 56、按钮 44 高） | OverlayViews | 浅色/深色下均协调 |
+| P1-5 | 悬浮卡 `surfaceElevated` + `shadowFloat` + 圆角统一 | OverlayViews | 浅色背景可见 |
+| P1-6 | 引导页/历史/诊断可缩放 + 最小尺寸 + 空态图标 | OnboardingView / HistoryView / DiagnosticsView | 最小尺寸无裁切 |
+| P1-7 | 快捷键体系：`⌘,` 设置、`⌘W` 收起、`⌘⌥Q` 彻底退出、`Esc` 关窗 | AppContainer / MenuBarController | 各键位生效且不冲突 |
+| P1-8 | 全屏遮罩多屏显示（每屏一个窗口） | OverlayWindowController | 外接屏同时显示 |
+| P1-9 | 输入校验行内错误文案 + 失焦校验 | SettingsView | 错误态可见、修正后消失 |
+
+### P2（体验打磨）
+
+| # | 任务 | 验收 |
+|---|---|---|
+| P2-1 | Toast 统一 1.8s + `motionBase` 淡入淡出 | 不闪烁、不堆叠 |
+| P2-2 | 进度环数值 `motionSlow` 插值 + 达标脉冲 | 数字不跳变 |
+| P2-3 | 减少动效 / 减少透明 / 增强对比度三项系统适配 | 开关切换后即时生效 |
+| P2-4 | UI 回归脚本：`SIPMOMENT_DEBUG_*` 启动各界面截图比对（浅色/深色/最小窗口） | 快照可重复 |
+| P2-5 | 字体缩放 `SipTheme.Font.scaled` + 大字号下无裁切 | 系统字号调大后布局不破 |
+| P2-6 | 设计走查报告（美工出图，附深浅色对照） | 差异清单归零 |
+
+---
+
+## 8. 验收清单
+
+### 视觉（美工签字）
+- [ ] 全局无裸色值，全部引用 `SipTheme.Color.*`
+- [ ] 字号只出现在 9 档阶梯内，最小 11pt
+- [ ] 间距均为 4 的倍数，页面内边距 16
+- [ ] 圆角只用 5 档（6 / 10 / 14 / 18 / pill）
+- [ ] 浅色、深色两套截图均通过对比度检查（正文 ≥ 4.5:1，大字 ≥ 3:1）
+- [ ] 品牌色只用于进度、主按钮、选中态，不与系统强调色混用
+
+### 交互（前端签字）
+- [ ] 每屏主操作唯一且视觉最重
+- [ ] 所有图标按钮有 `accessibilityLabel`
+- [ ] Tab 顺序与视觉顺序一致，`Return` 触发默认按钮
+- [ ] 校验错误有行内文案，修正即清除
+- [ ] 危险操作有二次确认，按钮文案具体
+- [ ] 快捷键表全部生效，无冲突
+
+### 适配（双方共同）
+- [ ] 最小窗口尺寸下无文字截断、无控件重叠
+- [ ] 内容超出一屏时可滚动，底部操作区常驻
+- [ ] 1x / 2x 屏图标均清晰
+- [ ] 多屏时全屏遮罩正确显示
+- [ ] 系统字号放大、减少动效开启后布局与交互正常
+
+---
+
+## 9. 实施顺序建议
+
+1. **第 1 步**：美工出 `design-tokens.json`（第 3 节内容定稿）→ 主理人签字。
+2. **第 2 步**：前端落 `UI/Theme.swift` + 全量替换颜色/字号/间距（P0-1 ~ P0-4）→ 构建 + 现有 317 用例回归通过。
+3. **第 3 步**：前端做 P0-5 ~ P0-7（按钮层级、可访问性、菜单栏图标）。
+4. **第 4 步**：美工按第 8 节视觉清单走查浅色/深色截图，出差异清单。
+5. **第 5 步**：前端做 P1（组件库 + 可缩放 + 遮罩升级 + 快捷键）。
+6. **第 6 步**：双人复验 + 打包安装 `/Applications/SipMoment.app`。
+7. **第 7 步**：P2 体验打磨与 UI 回归脚本。
+
+> 风险提示：P1-2（设置窗可缩放）会改动 `SettingsView` 的根布局，需同步检查 `SIPMOMENT_DEBUG_TAB=0..5` 各 Tab 启动无崩溃；P1-8（多屏遮罩）需确认 `collapseToBackground` 不误关遮罩窗口（现有逻辑已保证，改动时勿破坏）。
+
+
+---
+
+## 10. 落地记录（v2.1）
+
+### 已完成
+
+- **P0**：`UI/Theme.swift` 六组 Token（Color / Font / Space / Radius / Shadow / Motion）+ 辅助功能开关；8 个界面文件颜色/字号全部 Token 化（零裸 `NSColor.`、零裸 `systemFont(ofSize:)`）；4pt 网格间距；按钮主次层级（`SipButton` primary/secondary/ghost）；图标按钮 `accessibilityLabel` 与进度环 `accessibilityValue`；菜单栏进度环 19pt / 2.6 线宽 / 轨道 0.22 / 角标 5.0 带透明环。
+- **P1**：`UI/Components.swift`（`SipButton` / `SipCardView` / `SipPillView` / `SipSectionHeader` / `SipEmptyState` / `SipIcon`）；设置窗 760×660 可缩放（min 680×560）+ 全 Tab 滚动兜底 + 底部操作条常驻；健康提醒 Tab 卡片化（图标 + 名称 + 层级 pill + 全屏徽标 + 间隔 + 开关，关闭态降透明度）；全屏遮罩 `surfaceOverlay` 动态色 + 倒计时 56pt + 按钮 44 高 + 长按条 300×48；悬浮卡 `surfaceElevated` + `shadowFloat`；引导页 560×500 可缩放；主菜单快捷键 `⌘,` 设置 / `⌘Q,⌘W` 收起 / `⌘⌥Q` 彻底退出 / `Esc` 关窗；多屏遮罩沿用 `NSScreen.screens` 全屏覆盖；行内校验沿用 `errorLabels`。
+- **P2**：Toast 1.8s + `motionBase` 淡入淡出；进度环 `motionSlow` 插值 + 达标脉冲；减少动效 / 减少透明 / 增强对比度适配；`scripts/ui-snapshot.sh` 走查脚本（浅色/深色 × 10 场景，隔离数据目录）；`SipTheme.Font.scale` 字号缩放；浅色/深色走查截图已完成核验。
+- **测试与约束**：新增 `AppPathsTests`（2 用例）→ 319 用例 / 27 套件全通过；`assert-no-network.sh` ALL PASS。
+
+### 落地时对规范的微调
+
+| 项 | 规范原值 | 实际值 | 原因 |
+|---|---|---|---|
+| 设置页表单标题列宽 | 132pt | 160pt | 「快捷按钮数值（逗号分隔）」等中文标题 132pt 会截断 |
+| 全屏遮罩说明文字 | 15pt | `bodyLarge` 15pt | 补入字体阶梯 |
+| 胶囊圆角 | `Radius.pill = 999` | `SipPillView.height / 2 = 9` | `CALayer.cornerRadius` 超过短边一半时圆角路径退化为空，导致标签不渲染 |
+| 进度环三列数字 | 20pt | 16pt 等宽 | 336→360 宽下三列均分，20pt 会挤压「1800 ml」 |
+| 暂停/静默行按钮高度 | 30pt | 30pt | 与系统 rounded bezel 高度对齐 |
+
+### 走查截图
+
+- 浅色：`artifacts/ui-snapshots/light/`（10 张）
+- 深色：`artifacts/ui-snapshots/dark/`（10 张）
+- 覆盖：Popover、设置页 6 个 Tab、引导页、全屏遮罩、悬浮卡；均通过存活检查与视觉比对。

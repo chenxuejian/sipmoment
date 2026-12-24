@@ -95,7 +95,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **317 个用例 / 26 个测试套件全部通过**：
+当前 **319 个用例 / 27 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -125,6 +125,7 @@ swift build --disable-sandbox
 | MenuBarBadgeChannel | 菜单栏角标降级通道 | 9 |
 | ChannelAvailability | 悬浮卡 / 全屏通道可用性与降级分支 | 13 |
 | HealthReminderV2 | 11 类提醒配置 / 强弹窗限流 / 静默与专注抑制 / 向后兼容 | 14 |
+| AppPaths | 标准数据目录 / 环境变量覆盖（UI 走查隔离） | 2 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -147,7 +148,21 @@ SIPMOMENT_DEBUG_OPEN=onboarding /Applications/SipMoment.app/Contents/MacOS/SipMo
 SIPMOMENT_DEBUG_OPEN=fullscreen /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_OPEN=floatingcard /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_TAB=0..5        # 配合 settings 选中指定 Tab（0 节奏/1 目标/2 提醒/3 健康提醒/4 数据/5 通用）
+SIPMOMENT_DEBUG_APPEARANCE=dark # 强制深色外观验证 Design Tokens（不改系统设置）
+SIPMOMENT_DEBUG_SKIP_ONBOARDING=1  # 跳过首次引导
+SIPMOMENT_DATA_DIR=/tmp/xxx     # 覆盖数据目录，走查时隔离真实记录
 ```
+
+### UI 走查
+
+```bash
+bash scripts/ui-snapshot.sh          # 浅色：10 个界面启动存活检查 + 截屏
+bash scripts/ui-snapshot.sh --dark   # 深色：同上
+bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
+```
+
+视觉规范与 P0/P1/P2 落地清单见 [`docs/UI-DESIGN-SPEC.md`](docs/UI-DESIGN-SPEC.md)。
+界面统一由 `Sources/SipMomentKit/UI/Theme.swift`（Design Tokens）与 `Components.swift`（组件库）驱动，颜色/字号/间距/圆角/动效均走 Token，无业务裸值。
 
 ## 隐私
 
@@ -170,6 +185,7 @@ SipMoment/
 │   │   ├── Extension/          # QuietRule, WellnessTask, ReminderChannel
 │   │   ├── Settings/           # AppSettings, SettingsValidator
 │   │   └── Time/               # LocalDate, MinuteOfDay
+│   ├── UI/                     # Design Tokens（Theme.swift）+ 组件库（Components.swift）
 │   ├── Features/               # UI 层（纯 AppKit）
 │   │   ├── MenuBar/            # MenuBarController, ProgressRingRenderer
 │   │   ├── Popover/            # PopoverView
@@ -180,9 +196,10 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 26 个套件（317 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 27 个套件（319 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json
-├── scripts/                    # build-app.sh, assert-no-network.sh
+├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）
+├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh
 ├── Package.swift
 └── README.md
 ```

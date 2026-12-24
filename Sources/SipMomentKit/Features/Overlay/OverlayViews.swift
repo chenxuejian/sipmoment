@@ -126,14 +126,14 @@ final class LongPressSkipControl: NSView {
 
     private func setupUI() {
         wantsLayer = true
-        layer?.cornerRadius = 10
-        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        layer?.cornerRadius = SipTheme.Radius.md
+        layer?.backgroundColor = SipTheme.Color.overlayControlFill.cgColor
+        layer?.borderColor = SipTheme.Color.overlayControlStroke.cgColor
         layer?.borderWidth = 1
 
         titleLabel.stringValue = idleText
-        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        titleLabel.textColor = NSColor.white.withAlphaComponent(0.92)
+        titleLabel.font = SipTheme.Font.bodyMedium
+        titleLabel.textColor = SipTheme.Color.textOnOverlay
         titleLabel.alignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(titleLabel)
@@ -290,52 +290,56 @@ final class FullScreenBreakView: NSView {
 
     private func setupUI() {
         wantsLayer = true
-        layer?.backgroundColor = NSColor(red: 0.06, green: 0.09, blue: 0.13, alpha: 0.92).cgColor
+        layer?.backgroundColor = SipTheme.Color.surfaceOverlay.cgColor
+        applyOverlayBackground()
 
         let request = viewModel.request
 
         // 标题
         headlineLabel.stringValue = request.headline
-        headlineLabel.font = NSFont.systemFont(ofSize: 30, weight: .semibold)
-        headlineLabel.textColor = NSColor.white
+        headlineLabel.font = SipTheme.Font.title1
+        headlineLabel.textColor = SipTheme.Color.textOnOverlay
         headlineLabel.alignment = .center
         headlineLabel.maximumNumberOfLines = 0
         headlineLabel.lineBreakMode = .byWordWrapping
 
         // 说明文字
         detailLabel.stringValue = request.detail
-        detailLabel.font = NSFont.systemFont(ofSize: 15)
-        detailLabel.textColor = NSColor.white.withAlphaComponent(0.8)
+        detailLabel.font = SipTheme.Font.bodyLarge
+        detailLabel.textColor = SipTheme.Color.textOnOverlaySecondary
         detailLabel.alignment = .center
         detailLabel.maximumNumberOfLines = 0
         detailLabel.lineBreakMode = .byWordWrapping
         detailLabel.isHidden = request.detail.isEmpty
 
         // 倒计时数字
-        countdownLabel.font = NSFont.systemFont(ofSize: 44, weight: .semibold)
-        countdownLabel.textColor = NSColor.white
+        countdownLabel.font = SipTheme.Font.display
+        countdownLabel.textColor = SipTheme.Color.textOnOverlay
         countdownLabel.alignment = .center
 
         // 解锁提示
-        unlockHintLabel.font = NSFont.systemFont(ofSize: 15, weight: .medium)
-        unlockHintLabel.textColor = NSColor.white.withAlphaComponent(0.85)
+        unlockHintLabel.font = SipTheme.Font.buttonLarge
+        unlockHintLabel.textColor = SipTheme.Color.textOnOverlaySecondary
         unlockHintLabel.alignment = .center
 
-        // 确认按钮
+        // 确认按钮（主操作：品牌色填充）
         confirmButton.title = request.confirmButtonTitle ?? "我喝了 \(request.confirmAmountMl) ml"
         confirmButton.bezelStyle = .rounded
         confirmButton.controlSize = .large
-        confirmButton.font = NSFont.systemFont(ofSize: 15, weight: .medium)
+        confirmButton.bezelColor = SipTheme.Color.brand
+        confirmButton.font = SipTheme.Font.buttonLarge
         confirmButton.target = self
         confirmButton.action = #selector(confirmAction)
+        confirmButton.setAccessibilityLabel(confirmButton.title)
 
-        // 稍后按钮
+        // 稍后按钮（次操作：默认描边）
         snoozeButton.title = request.snoozeButtonTitle ?? "稍后 \(request.snoozeMinutes) 分钟"
         snoozeButton.bezelStyle = .rounded
         snoozeButton.controlSize = .large
-        snoozeButton.font = NSFont.systemFont(ofSize: 15, weight: .medium)
+        snoozeButton.font = SipTheme.Font.buttonLarge
         snoozeButton.target = self
         snoozeButton.action = #selector(snoozeAction)
+        snoozeButton.setAccessibilityLabel(snoozeButton.title)
 
         // 长按跳过
         longPressControl.translatesAutoresizingMaskIntoConstraints = false
@@ -349,6 +353,7 @@ final class FullScreenBreakView: NSView {
         exitButton.controlSize = .regular
         exitButton.target = self
         exitButton.action = #selector(exitStrictMode)
+        exitButton.setAccessibilityLabel("退出严格模式")
         exitButton.translatesAutoresizingMaskIntoConstraints = false
         exitButton.isHidden = !request.allowsExitStrictMode
 
@@ -367,11 +372,11 @@ final class FullScreenBreakView: NSView {
         ])
         stack.orientation = .vertical
         stack.alignment = .centerX
-        stack.spacing = 14
-        stack.setCustomSpacing(8, after: detailLabel)
-        stack.setCustomSpacing(4, after: countdownLabel)
-        stack.setCustomSpacing(24, after: unlockHintLabel)
-        stack.setCustomSpacing(20, after: buttonRow)
+        stack.spacing = SipTheme.Space.s4
+        stack.setCustomSpacing(SipTheme.Space.s2, after: detailLabel)
+        stack.setCustomSpacing(SipTheme.Space.s1, after: countdownLabel)
+        stack.setCustomSpacing(SipTheme.Space.s6, after: unlockHintLabel)
+        stack.setCustomSpacing(SipTheme.Space.s5, after: buttonRow)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(stack)
@@ -391,14 +396,14 @@ final class FullScreenBreakView: NSView {
             detailLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 640),
 
             // 按钮尺寸
-            confirmButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 170),
-            confirmButton.heightAnchor.constraint(equalToConstant: 40),
+            confirmButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
+            confirmButton.heightAnchor.constraint(equalToConstant: 44),
             snoozeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
-            snoozeButton.heightAnchor.constraint(equalToConstant: 40),
+            snoozeButton.heightAnchor.constraint(equalToConstant: 44),
 
             // 长按控件尺寸
-            longPressControl.widthAnchor.constraint(equalToConstant: 280),
-            longPressControl.heightAnchor.constraint(equalToConstant: 52),
+            longPressControl.widthAnchor.constraint(equalToConstant: 300),
+            longPressControl.heightAnchor.constraint(equalToConstant: 48),
 
             // 右上角退出按钮
             exitButton.topAnchor.constraint(equalTo: topAnchor, constant: 24),
@@ -413,6 +418,26 @@ final class FullScreenBreakView: NSView {
         unlockHintLabel.stringValue = unlocked ? "现在可以确认了" : "（\(viewModel.remainingSeconds) 秒后可确认）"
         confirmButton.isEnabled = unlocked
         snoozeButton.isEnabled = unlocked
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyOverlayBackground()
+    }
+
+    /// 遮罩底色随浅色/深色自动切换；开启「减少透明」时改用不透明纯色。
+    private func applyOverlayBackground() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let color: NSColor
+            if SipTheme.Accessibility.reduceTransparency {
+                color = NSColor.isDarkAppearance
+                    ? NSColor(hex: 0x0F1620)
+                    : NSColor(hex: 0xFFFFFF)
+            } else {
+                color = SipTheme.Color.surfaceOverlay
+            }
+            layer?.backgroundColor = color.cgColor
+        }
     }
 
     @objc private func confirmAction() {
@@ -477,27 +502,27 @@ final class FloatingCardView: NSView {
 
     private func setupUI() {
         wantsLayer = true
-        layer?.cornerRadius = 14
-        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOffset = NSSize(width: 0, height: 4)
-        layer?.shadowOpacity = 0.25
-        layer?.shadowRadius = 14
+        layer?.cornerRadius = SipTheme.Radius.lg
+        layer?.backgroundColor = SipTheme.Color.surfaceElevated.cgColor
+        if let layer = layer {
+            SipTheme.Shadow.apply(SipTheme.Shadow.float, to: layer)
+        }
 
         let headline = NSTextField(labelWithString: "该补水了")
-        headline.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
-        headline.textColor = NSColor.labelColor
+        headline.font = SipTheme.Font.headline
+        headline.textColor = SipTheme.Color.textPrimary
         headline.translatesAutoresizingMaskIntoConstraints = false
         addSubview(headline)
 
         let closeBtn = NSButton(title: "×", target: self, action: #selector(closeAction))
         closeBtn.bezelStyle = .smallSquare
         closeBtn.translatesAutoresizingMaskIntoConstraints = false
+        closeBtn.setAccessibilityLabel("关闭")
         addSubview(closeBtn)
 
         let body = NSTextField(labelWithString: delivery.body)
-        body.font = NSFont.systemFont(ofSize: 11)
-        body.textColor = NSColor.secondaryLabelColor
+        body.font = SipTheme.Font.caption
+        body.textColor = SipTheme.Color.textSecondary
         body.maximumNumberOfLines = 2
         body.usesSingleLineMode = false
         body.lineBreakMode = .byTruncatingTail
@@ -506,20 +531,16 @@ final class FloatingCardView: NSView {
 
         let shortfall = delivery.shortfallMl.map { "还差 \($0) ml" }
         let info = NSTextField(labelWithString: shortfall ?? delivery.title)
-        info.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
-        info.textColor = NSColor.labelColor
+        info.font = SipTheme.Font.number(15, weight: .semibold)
+        info.textColor = SipTheme.Color.textPrimary
         info.lineBreakMode = .byTruncatingTail
         info.translatesAutoresizingMaskIntoConstraints = false
         addSubview(info)
 
-        let quickBtn = NSButton(title: "喝了 \(ReminderConstants.quickActionAmountMl) ml", target: self, action: #selector(quickLog))
-        quickBtn.bezelStyle = .rounded
-        quickBtn.translatesAutoresizingMaskIntoConstraints = false
+        let quickBtn = SipButton.make("喝了 \(ReminderConstants.quickActionAmountMl) ml", style: .primary, target: self, action: #selector(quickLog))
         addSubview(quickBtn)
 
-        let snoozeBtn = NSButton(title: "稍后", target: self, action: #selector(snoozeAction))
-        snoozeBtn.bezelStyle = .rounded
-        snoozeBtn.translatesAutoresizingMaskIntoConstraints = false
+        let snoozeBtn = SipButton.make("稍后", style: .secondary, target: self, action: #selector(snoozeAction))
         addSubview(snoozeBtn)
 
         progressIndicator.style = .bar
@@ -531,8 +552,8 @@ final class FloatingCardView: NSView {
         progressIndicator.translatesAutoresizingMaskIntoConstraints = false
         addSubview(progressIndicator)
 
-        countdownLabel.font = NSFont.systemFont(ofSize: 10)
-        countdownLabel.textColor = NSColor.secondaryLabelColor
+        countdownLabel.font = SipTheme.Font.footnote
+        countdownLabel.textColor = SipTheme.Color.textSecondary
         countdownLabel.alignment = .center
         countdownLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(countdownLabel)
@@ -579,7 +600,9 @@ final class FloatingCardView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = SipTheme.Color.surfaceElevated.cgColor
+        }
     }
 
     override func viewDidMoveToWindow() {

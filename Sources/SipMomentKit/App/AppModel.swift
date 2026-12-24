@@ -589,7 +589,7 @@ final class AppModel: ObservableObject {
     func showToast(_ message: String) {
         toast = message
         Task { [weak self] in
-            try? await ContinuousClock().sleep(for: .seconds(4))
+            try? await ContinuousClock().sleep(for: .seconds(1.8))
             if self?.toast == message { self?.toast = nil }
         }
     }

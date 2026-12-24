@@ -235,9 +235,11 @@ final class AppContainer {
 
         model.refreshAll()
 
-        // 首次启动：Onboarding
+        // 首次启动：Onboarding（走查脚本可用 SIPMOMENT_DEBUG_SKIP_ONBOARDING 跳过）
         if !settingsStore.settings.general.onboardingCompleted {
-            model.openOnboarding()
+            if ProcessInfo.processInfo.environment["SIPMOMENT_DEBUG_SKIP_ONBOARDING"] == nil {
+                model.openOnboarding()
+            }
         }
 
         // 调试入口（仅当设置了环境变量 SIPMOMENT_DEBUG_OPEN 时生效）
@@ -574,6 +576,11 @@ public enum SipMomentBootstrap {
     @MainActor
     public static func run() {
         let app = NSApplication.shared
+        // 仅走查用：强制指定外观验证深浅色 Design Tokens，不改变系统设置
+        if let appearance = ProcessInfo.processInfo.environment["SIPMOMENT_DEBUG_APPEARANCE"] {
+            if appearance == "dark" { app.appearance = NSAppearance(named: .darkAqua) }
+            if appearance == "light" { app.appearance = NSAppearance(named: .aqua) }
+        }
         let delegate = AppDelegate()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
@@ -603,10 +610,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.allowTermination = true
                 NSApp.terminate(nil)
             }
+            installMainMenu()
             container.bootstrap()
         } catch {
             presentFatal(error)
         }
+    }
+
+    // MARK: 主菜单与快捷键
+
+    /// 安装最小主菜单：菜单栏常驻（accessory）应用没有可见菜单栏，
+    /// 但仍需要主菜单来承接 ⌘, / ⌘W / ⌘Q / ⌘⌥Q 以及文本框的 ⌘C/⌘V/⌘A。
+    @MainActor
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+
+        // 应用菜单
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu()
+        appItem.submenu = appMenu
+
+        let settings = NSMenuItem(title: "设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(settings)
+        appMenu.addItem(.separator())
+
+        let collapseQ = NSMenuItem(title: "收起到后台", action: #selector(menuCollapseToBackground), keyEquivalent: "q")
+        collapseQ.target = self
+        appMenu.addItem(collapseQ)
+
+        let collapseW = NSMenuItem(title: "关闭窗口并收起", action: #selector(menuCollapseToBackground), keyEquivalent: "w")
+        collapseW.target = self
+        appMenu.addItem(collapseW)
+        appMenu.addItem(.separator())
+
+        let quit = NSMenuItem(title: "彻底退出饮刻", action: #selector(menuQuit), keyEquivalent: "q")
+        quit.keyEquivalentModifierMask = [.command, .option]
+        quit.target = self
+        appMenu.addItem(quit)
+
+        // 编辑菜单（文本框剪贴板/全选依赖）
+        let editItem = NSMenuItem()
+        mainMenu.addItem(editItem)
+        let editMenu = NSMenu(title: "编辑")
+        editItem.submenu = editMenu
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @MainActor @objc private func menuOpenSettings() {
+        container?.model.openSettings()
+    }
+
+    @MainActor @objc private func menuCollapseToBackground() {
+        container?.collapseToBackground()
+    }
+
+    @MainActor @objc private func menuQuit() {
+        allowTermination = true
+        NSApp.terminate(nil)
     }
 
     /// ⌘Q 默认收起到后台常驻；只有菜单栏右键「彻底退出」授权后才真正退出。

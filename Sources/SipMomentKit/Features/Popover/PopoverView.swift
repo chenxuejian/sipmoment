@@ -13,6 +13,12 @@ final class ProgressRingView: NSView {
     private let subtitleLabel = NSTextField(labelWithString: "")
 
     private var progress: Double = 0
+    private var displayedProgress: Double = 0
+    private var animationFrom: Double = 0
+    private var animationStart: CFTimeInterval = 0
+    private var animationTimer: Timer?
+    private var pulseStart: CFTimeInterval = 0
+    private var pulseTimer: Timer?
     private var isPaused: Bool = false
     private var isGoalReached: Bool = false
 
@@ -27,14 +33,14 @@ final class ProgressRingView: NSView {
     }
 
     private func setupLabels() {
-        drankLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 16, weight: .semibold)
-        drankLabel.textColor = NSColor.labelColor
+        drankLabel.font = SipTheme.Font.number(16, weight: .semibold)
+        drankLabel.textColor = SipTheme.Color.textPrimary
         drankLabel.alignment = .center
         drankLabel.lineBreakMode = .byTruncatingTail
         drankLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        subtitleLabel.font = NSFont.systemFont(ofSize: 11)
-        subtitleLabel.textColor = NSColor.secondaryLabelColor
+        subtitleLabel.font = SipTheme.Font.caption
+        subtitleLabel.textColor = SipTheme.Color.textSecondary
         subtitleLabel.alignment = .center
         subtitleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -56,25 +62,90 @@ final class ProgressRingView: NSView {
 
     /// 用最新快照刷新环与中心文案。
     func configure(with snapshot: ProgressSnapshot) {
-        progress = min(max(snapshot.achievement, 0), 1)
+        let newProgress = min(max(snapshot.achievement, 0), 1)
+        let wasGoalReached = isGoalReached
+        progress = newProgress
         isPaused = snapshot.isPaused
         isGoalReached = snapshot.isGoalReached
 
+        // 进度弧插值（减少动效时直接跳变）
+        if SipTheme.Motion.duration(SipTheme.Motion.slow) <= 0 {
+            displayedProgress = newProgress
+            stopAnimation()
+        } else if abs(newProgress - displayedProgress) > 0.0005 {
+            startAnimation(from: displayedProgress, to: newProgress)
+        }
+        // 首次达标：一次 0.2s 脉冲
+        if isGoalReached && !wasGoalReached {
+            startPulse()
+        }
+
         drankLabel.stringValue = "已喝 \(snapshot.drankMl) ml"
         if snapshot.isPaused {
-            drankLabel.textColor = NSColor.secondaryLabelColor
+            drankLabel.textColor = SipTheme.Color.textSecondary
             subtitleLabel.stringValue = "已暂停 · 目标 \(snapshot.goalMl) ml"
-            subtitleLabel.textColor = NSColor.systemOrange
+            subtitleLabel.textColor = SipTheme.Color.warning
         } else if snapshot.isGoalReached {
-            drankLabel.textColor = NSColor.systemGreen
+            drankLabel.textColor = SipTheme.Color.success
             subtitleLabel.stringValue = snapshot.overMl > 0
                 ? "今日达标 · 超出 \(snapshot.overMl) ml"
                 : "今日达标"
-            subtitleLabel.textColor = NSColor.systemGreen
+            subtitleLabel.textColor = SipTheme.Color.success
         } else {
-            drankLabel.textColor = NSColor.labelColor
+            drankLabel.textColor = SipTheme.Color.textPrimary
             subtitleLabel.stringValue = "目标 \(snapshot.goalMl) ml · \(snapshot.percent)%"
-            subtitleLabel.textColor = NSColor.secondaryLabelColor
+            subtitleLabel.textColor = SipTheme.Color.textSecondary
+        }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.progressIndicator)
+        setAccessibilityLabel("饮水进度")
+        setAccessibilityValue("已喝 \(snapshot.drankMl) ml，目标 \(snapshot.goalMl) ml")
+        needsDisplay = true
+    }
+
+    private func startAnimation(from: Double, to: Double) {
+        animationFrom = from
+        animationStart = CACurrentMediaTime()
+        animationTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        animationTimer = timer
+    }
+
+    private func stopAnimation() {
+        animationTimer?.invalidate()
+        animationTimer = nil
+    }
+
+    private func tick() {
+        let duration = max(0.001, SipTheme.Motion.duration(SipTheme.Motion.slow))
+        let t = min(1.0, (CACurrentMediaTime() - animationStart) / duration)
+        let eased = 1 - pow(1 - t, 3)
+        displayedProgress = animationFrom + (progress - animationFrom) * eased
+        needsDisplay = true
+        if t >= 1.0 {
+            displayedProgress = progress
+            stopAnimation()
+            needsDisplay = true
+        }
+    }
+
+    private func startPulse() {
+        pulseStart = CACurrentMediaTime()
+        pulseTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tickPulse() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pulseTimer = timer
+    }
+
+    private func tickPulse() {
+        if CACurrentMediaTime() - pulseStart > 0.25 {
+            pulseTimer?.invalidate()
+            pulseTimer = nil
         }
         needsDisplay = true
     }
@@ -91,27 +162,38 @@ final class ProgressRingView: NSView {
 
         // 底轨
         let trackColor = isPaused
-            ? NSColor.systemGray.withAlphaComponent(0.22)
-            : NSColor.controlAccentColor.withAlphaComponent(0.16)
+            ? SipTheme.Color.textTertiary.withAlphaComponent(0.22)
+            : SipTheme.Color.track
         ctx.setStrokeColor(trackColor.cgColor)
         ctx.addArc(center: center, radius: radius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
         ctx.strokePath()
 
         // 进度弧（从 12 点方向顺时针）
-        let clamped = min(max(progress, 0), 1)
+        let clamped = min(max(displayedProgress, 0), 1)
         if clamped > 0.001 {
             let color: NSColor
             if isPaused {
-                color = NSColor.systemGray
+                color = SipTheme.Color.textTertiary
             } else if isGoalReached {
-                color = NSColor.systemGreen
+                color = SipTheme.Color.success
             } else {
-                color = NSColor.controlAccentColor
+                color = SipTheme.Color.brand
             }
             ctx.setStrokeColor(color.cgColor)
             let start = CGFloat.pi / 2
             let end = start - 2 * CGFloat.pi * CGFloat(clamped)
             ctx.addArc(center: center, radius: radius, startAngle: start, endAngle: end, clockwise: true)
+            ctx.strokePath()
+        }
+
+        // 达标脉冲：外扩淡出圆环（0.2s）
+        let pulseElapsed = CACurrentMediaTime() - pulseStart
+        if pulseStart > 0 && pulseElapsed < 0.2 {
+            let t = pulseElapsed / 0.2
+            ctx.setLineWidth(3)
+            ctx.setStrokeColor(SipTheme.Color.success.withAlphaComponent(0.45 * (1 - t)).cgColor)
+            let pulseRadius = radius + 7 * CGFloat(t)
+            ctx.addArc(center: center, radius: pulseRadius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
             ctx.strokePath()
         }
 
@@ -121,10 +203,10 @@ final class ProgressRingView: NSView {
             let bx = center.x + offset
             let by = center.y + offset
             let badgeRadius: CGFloat = 8
-            ctx.setFillColor(NSColor.systemOrange.cgColor)
+            ctx.setFillColor(SipTheme.Color.warning.cgColor)
             ctx.fillEllipse(in: CGRect(x: bx - badgeRadius, y: by - badgeRadius,
                                        width: badgeRadius * 2, height: badgeRadius * 2))
-            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.setFillColor(SipTheme.Color.textOnBrand.cgColor)
             let barWidth: CGFloat = 2.2
             let barHeight: CGFloat = 8
             ctx.fill(CGRect(x: bx - 3.6, y: by - barHeight / 2, width: barWidth, height: barHeight))
@@ -188,6 +270,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
     // Toast
     private let toastContainer = NSView()
     private let toastLabel = NSTextField(labelWithString: "")
+    private var toastShownMessage: String??
     // 底部
     private let footerDivider = NSView()
 
@@ -201,10 +284,10 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
     }
 
     override func loadView() {
-        let frame = NSRect(x: 0, y: 0, width: 336, height: 560)
+        let frame = NSRect(x: 0, y: 0, width: 360, height: 600)
         view = NSView(frame: frame)
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        view.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
 
         setupUI()
         bind()
@@ -218,22 +301,22 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         let rootStack = NSStackView()
         rootStack.orientation = .vertical
         rootStack.alignment = .centerX
-        rootStack.spacing = 7
+        rootStack.spacing = SipTheme.Space.s3
         rootStack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(rootStack)
 
         NSLayoutConstraint.activate([
-            rootStack.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
-            rootStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -10),
-            rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
-            rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            rootStack.topAnchor.constraint(equalTo: view.topAnchor, constant: SipTheme.Space.page),
+            rootStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -SipTheme.Space.page),
+            rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: SipTheme.Space.page),
+            rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -SipTheme.Space.page),
         ])
 
         // 1) 顶部：标题 + 日期
         let header = makeHorizontalStack(spacing: 8)
-        let titleLabel = makeLabel("饮刻", font: NSFont.systemFont(ofSize: 16, weight: .semibold))
-        dateLabel.font = NSFont.systemFont(ofSize: 11)
-        dateLabel.textColor = NSColor.secondaryLabelColor
+        let titleLabel = makeLabel("饮刻", font: SipTheme.Font.title3)
+        dateLabel.font = SipTheme.Font.caption
+        dateLabel.textColor = SipTheme.Color.textSecondary
         dateLabel.alignment = .right
         dateLabel.translatesAutoresizingMaskIntoConstraints = false
         let headerSpacer = makeSpacer()
@@ -244,16 +327,16 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         header.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
 
         // 2) 进度环
-        ringView.widthAnchor.constraint(equalToConstant: 120).isActive = true
-        ringView.heightAnchor.constraint(equalToConstant: 120).isActive = true
+        ringView.widthAnchor.constraint(equalToConstant: 132).isActive = true
+        ringView.heightAnchor.constraint(equalToConstant: 132).isActive = true
         rootStack.addArrangedSubview(ringView)
 
         // 3) 关键数字行 + 期望值
         let drankCell = makeStatCell(value: drankValueLabel, caption: makeCaptionLabel("已喝"))
         let goalCell = makeStatCell(value: goalValueLabel, caption: makeCaptionLabel("目标"))
         shortfallCaptionLabel.stringValue = "还差"
-        shortfallCaptionLabel.font = NSFont.systemFont(ofSize: 11)
-        shortfallCaptionLabel.textColor = NSColor.secondaryLabelColor
+        shortfallCaptionLabel.font = SipTheme.Font.caption
+        shortfallCaptionLabel.textColor = SipTheme.Color.textSecondary
         shortfallCaptionLabel.alignment = .center
         shortfallCaptionLabel.translatesAutoresizingMaskIntoConstraints = false
         let shortfallCell = makeStatCell(value: shortfallValueLabel, caption: shortfallCaptionLabel)
@@ -264,8 +347,8 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         statsRow.addArrangedSubview(goalCell)
         statsRow.addArrangedSubview(shortfallCell)
 
-        expectedLabel.font = NSFont.systemFont(ofSize: 11)
-        expectedLabel.textColor = NSColor.secondaryLabelColor
+        expectedLabel.font = SipTheme.Font.caption
+        expectedLabel.textColor = SipTheme.Color.textSecondary
         expectedLabel.alignment = .center
         expectedLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -281,8 +364,8 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         statsRow.widthAnchor.constraint(equalTo: summarySection.widthAnchor).isActive = true
 
         // 4) 下次提醒 / 暂停状态文案
-        nextReminderLabel.font = NSFont.systemFont(ofSize: 12)
-        nextReminderLabel.textColor = NSColor.secondaryLabelColor
+        nextReminderLabel.font = SipTheme.Font.subhead
+        nextReminderLabel.textColor = SipTheme.Color.textSecondary
         nextReminderLabel.alignment = .left
         nextReminderLabel.lineBreakMode = .byTruncatingTail
         nextReminderLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -297,7 +380,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         pauseRowStack.translatesAutoresizingMaskIntoConstraints = false
         rootStack.addArrangedSubview(pauseRowStack)
         pauseRowStack.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
-        pauseRowStack.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        pauseRowStack.heightAnchor.constraint(equalToConstant: 30).isActive = true
 
         // 8.1) 一键静默 / 专注模式
         wellnessRowStack.orientation = .horizontal
@@ -307,7 +390,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         wellnessRowStack.translatesAutoresizingMaskIntoConstraints = false
         rootStack.addArrangedSubview(wellnessRowStack)
         wellnessRowStack.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
-        wellnessRowStack.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        wellnessRowStack.heightAnchor.constraint(equalToConstant: 30).isActive = true
 
         // 5) 快捷记录按钮（随 settings 动态重建）
         quickAddSection.orientation = .vertical
@@ -319,26 +402,26 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
         // 6) 自定义输入行
         customField.placeholderString = "自定义 ml..."
-        customField.font = NSFont.systemFont(ofSize: 12)
+        customField.font = SipTheme.Font.subhead
         customField.target = self
         customField.action = #selector(customFieldAction(_:))
         customField.translatesAutoresizingMaskIntoConstraints = false
         customField.setContentHuggingPriority(.init(1), for: .horizontal)
         customField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        customField.widthAnchor.constraint(greaterThanOrEqualToConstant: 70).isActive = true
-        customField.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        customField.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
+        customField.heightAnchor.constraint(equalToConstant: 32).isActive = true
 
-        let logButton = NSButton(title: "记录", target: self, action: #selector(customLog))
-        logButton.bezelStyle = .rounded
-        logButton.font = NSFont.systemFont(ofSize: 12)
-        logButton.translatesAutoresizingMaskIntoConstraints = false
+        let logButton = SipButton.make("记录", style: .primary, target: self, action: #selector(customLog))
 
         undoButton.title = "撤销上次"
         undoButton.bezelStyle = .inline
-        undoButton.font = NSFont.systemFont(ofSize: 12)
+        undoButton.isBordered = false
+        undoButton.contentTintColor = SipTheme.Color.textSecondary
+        undoButton.font = SipTheme.Font.subhead
         undoButton.target = self
         undoButton.action = #selector(undoLast)
         undoButton.translatesAutoresizingMaskIntoConstraints = false
+        undoButton.setAccessibilityLabel("撤销上次记录")
         undoButton.isEnabled = false
 
         let customRow = makeHorizontalStack(spacing: 6)
@@ -347,14 +430,14 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         customRow.addArrangedSubview(undoButton)
         rootStack.addArrangedSubview(customRow)
         customRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
-        customRow.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        customRow.heightAnchor.constraint(equalToConstant: 32).isActive = true
 
         // 7) 今日记录列表
         let entriesHeader = makeHorizontalStack(spacing: 6)
-        let entriesTitle = makeLabel("今日记录", font: NSFont.systemFont(ofSize: 12, weight: .semibold))
-        entriesTitle.textColor = NSColor.secondaryLabelColor
-        entriesCountLabel.font = NSFont.systemFont(ofSize: 11)
-        entriesCountLabel.textColor = NSColor.secondaryLabelColor
+        let entriesTitle = makeLabel("今日记录", font: SipTheme.Font.headline)
+        entriesTitle.textColor = SipTheme.Color.textSecondary
+        entriesCountLabel.font = SipTheme.Font.caption
+        entriesCountLabel.textColor = SipTheme.Color.textSecondary
         entriesCountLabel.alignment = .right
         entriesCountLabel.translatesAutoresizingMaskIntoConstraints = false
         let entriesSpacer = makeSpacer()
@@ -385,8 +468,8 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         bannerView.translatesAutoresizingMaskIntoConstraints = false
 
         bannerLabel.stringValue = "通知未授权，已降级为菜单栏角标提醒"
-        bannerLabel.font = NSFont.systemFont(ofSize: 11)
-        bannerLabel.textColor = NSColor.labelColor
+        bannerLabel.font = SipTheme.Font.caption
+        bannerLabel.textColor = SipTheme.Color.textPrimary
         bannerLabel.lineBreakMode = .byWordWrapping
         bannerLabel.maximumNumberOfLines = 2
         bannerLabel.cell?.wraps = true
@@ -398,7 +481,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         bannerButton.title = "请求权限"
         bannerButton.bezelStyle = .rounded
         bannerButton.controlSize = .small
-        bannerButton.font = NSFont.systemFont(ofSize: 11)
+        bannerButton.font = SipTheme.Font.caption
         bannerButton.target = self
         bannerButton.action = #selector(notificationBannerAction)
         bannerButton.translatesAutoresizingMaskIntoConstraints = false
@@ -421,8 +504,8 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         bannerWidth.isActive = true
 
         // 10) 严格模式状态小字
-        strictLabel.font = NSFont.systemFont(ofSize: 11)
-        strictLabel.textColor = NSColor.secondaryLabelColor
+        strictLabel.font = SipTheme.Font.caption
+        strictLabel.textColor = SipTheme.Color.textSecondary
         strictLabel.alignment = .center
         strictLabel.translatesAutoresizingMaskIntoConstraints = false
         rootStack.addArrangedSubview(strictLabel)
@@ -432,22 +515,16 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
         // 12) 底部：分隔线 + 设置 / 退出
         footerDivider.wantsLayer = true
-        footerDivider.layer?.backgroundColor = NSColor.separatorColor.cgColor
+        footerDivider.layer?.backgroundColor = SipTheme.Color.separator.cgColor
         footerDivider.translatesAutoresizingMaskIntoConstraints = false
         rootStack.addArrangedSubview(footerDivider)
         footerDivider.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
         footerDivider.heightAnchor.constraint(equalToConstant: 1).isActive = true
 
-        let settingsButton = NSButton(title: "设置", target: self, action: #selector(openSettings))
-        settingsButton.bezelStyle = .inline
-        settingsButton.font = NSFont.systemFont(ofSize: 12)
-        settingsButton.translatesAutoresizingMaskIntoConstraints = false
+        let settingsButton = SipButton.make("设置", style: .ghost, target: self, action: #selector(openSettings))
 
-        let exitButton = NSButton(title: "收起到后台", target: self, action: #selector(collapseToBackground))
-        exitButton.bezelStyle = .inline
-        exitButton.font = NSFont.systemFont(ofSize: 12)
+        let exitButton = SipButton.make("收起到后台", style: .ghost, target: self, action: #selector(collapseToBackground))
         exitButton.toolTip = "收起到后台常驻运行；右键菜单栏图标可「彻底退出」"
-        exitButton.translatesAutoresizingMaskIntoConstraints = false
 
         let footerRow = makeHorizontalStack(spacing: 8)
         footerRow.addArrangedSubview(settingsButton)
@@ -458,12 +535,12 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
         // 11) Toast：悬浮在底部（页脚上方）
         toastContainer.wantsLayer = true
-        toastContainer.layer?.cornerRadius = 8
+        toastContainer.layer?.cornerRadius = SipTheme.Radius.md
         toastContainer.translatesAutoresizingMaskIntoConstraints = false
         toastContainer.isHidden = true
 
-        toastLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        toastLabel.textColor = NSColor.windowBackgroundColor
+        toastLabel.font = SipTheme.Font.subhead
+        toastLabel.textColor = SipTheme.Color.textPrimary
         toastLabel.alignment = .center
         toastLabel.lineBreakMode = .byWordWrapping
         toastLabel.maximumNumberOfLines = 3
@@ -478,15 +555,15 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
             toastLabel.bottomAnchor.constraint(equalTo: toastContainer.bottomAnchor, constant: -8),
             toastLabel.leadingAnchor.constraint(equalTo: toastContainer.leadingAnchor, constant: 10),
             toastLabel.trailingAnchor.constraint(equalTo: toastContainer.trailingAnchor, constant: -10),
-            toastContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
-            toastContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
-            toastContainer.bottomAnchor.constraint(equalTo: footerDivider.topAnchor, constant: -6),
+            toastContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: SipTheme.Space.page),
+            toastContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -SipTheme.Space.page),
+            toastContainer.bottomAnchor.constraint(equalTo: footerDivider.topAnchor, constant: -SipTheme.Space.s2),
         ])
     }
 
     private func setupEntriesList() {
         entriesContainer.wantsLayer = true
-        entriesContainer.layer?.cornerRadius = 6
+        entriesContainer.layer?.cornerRadius = SipTheme.Radius.sm
         entriesContainer.translatesAutoresizingMaskIntoConstraints = false
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("entry"))
@@ -517,8 +594,8 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         entriesScrollView.translatesAutoresizingMaskIntoConstraints = false
         entriesContainer.addSubview(entriesScrollView)
 
-        entriesEmptyLabel.font = NSFont.systemFont(ofSize: 12)
-        entriesEmptyLabel.textColor = NSColor.secondaryLabelColor
+        entriesEmptyLabel.font = SipTheme.Font.subhead
+        entriesEmptyLabel.textColor = SipTheme.Color.textSecondary
         entriesEmptyLabel.alignment = .center
         entriesEmptyLabel.translatesAutoresizingMaskIntoConstraints = false
         entriesContainer.addSubview(entriesEmptyLabel)
@@ -547,7 +624,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     private func makeLabel(_ text: String,
                            font: NSFont,
-                           color: NSColor = .labelColor,
+                           color: NSColor = SipTheme.Color.textPrimary,
                            alignment: NSTextAlignment = .left) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.font = font
@@ -560,16 +637,16 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     private func makeCaptionLabel(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = NSFont.systemFont(ofSize: 11)
-        label.textColor = NSColor.secondaryLabelColor
+        label.font = SipTheme.Font.caption
+        label.textColor = SipTheme.Color.textSecondary
         label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
 
     private func makeStatCell(value: NSTextField, caption: NSTextField) -> NSStackView {
-        value.font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
-        value.textColor = NSColor.labelColor
+        value.font = SipTheme.Font.number(16, weight: .semibold)
+        value.textColor = SipTheme.Color.textPrimary
         value.alignment = .center
         value.lineBreakMode = .byTruncatingTail
         value.translatesAutoresizingMaskIntoConstraints = false
@@ -591,11 +668,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
     }
 
     private func makeActionButton(title: String, action: Selector) -> NSButton {
-        let button = NSButton(title: title, target: self, action: action)
-        button.bezelStyle = .rounded
-        button.font = NSFont.systemFont(ofSize: 12)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        return button
+        SipButton.make(title, style: .secondary, target: self, action: action)
     }
 
     private func clearStack(_ stack: NSStackView) {
@@ -607,12 +680,12 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     private func updateLayerColors() {
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
-            view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            entriesContainer.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-            bannerView.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.14).cgColor
-            bannerView.layer?.borderColor = NSColor.systemOrange.withAlphaComponent(0.35).cgColor
-            footerDivider.layer?.backgroundColor = NSColor.separatorColor.cgColor
-            toastContainer.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.92).cgColor
+            view.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
+            entriesContainer.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
+            bannerView.layer?.backgroundColor = SipTheme.Color.warning.withAlphaComponent(0.14).cgColor
+            bannerView.layer?.borderColor = SipTheme.Color.warning.withAlphaComponent(0.35).cgColor
+            footerDivider.layer?.backgroundColor = SipTheme.Color.separator.cgColor
+            toastContainer.layer?.backgroundColor = SipTheme.Color.surfaceElevated.cgColor
         }
     }
 
@@ -656,14 +729,14 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         goalValueLabel.stringValue = "\(snapshot.goalMl) ml"
         if snapshot.isGoalReached {
             shortfallValueLabel.stringValue = "超出 \(snapshot.overMl) ml"
-            shortfallValueLabel.textColor = NSColor.systemGreen
+            shortfallValueLabel.textColor = SipTheme.Color.success
             shortfallCaptionLabel.stringValue = "今日达标"
-            shortfallCaptionLabel.textColor = NSColor.systemGreen
+            shortfallCaptionLabel.textColor = SipTheme.Color.success
         } else {
             shortfallValueLabel.stringValue = "\(snapshot.shortfallMl) ml"
-            shortfallValueLabel.textColor = NSColor.labelColor
+            shortfallValueLabel.textColor = SipTheme.Color.textPrimary
             shortfallCaptionLabel.stringValue = "还差"
-            shortfallCaptionLabel.textColor = NSColor.secondaryLabelColor
+            shortfallCaptionLabel.textColor = SipTheme.Color.textSecondary
         }
         expectedLabel.stringValue = "当前期望 \(snapshot.expectedMl) ml"
 
@@ -674,9 +747,9 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
             } else {
                 nextReminderLabel.stringValue = "已暂停"
             }
-            nextReminderLabel.textColor = NSColor.systemOrange
+            nextReminderLabel.textColor = SipTheme.Color.warning
         } else {
-            nextReminderLabel.textColor = NSColor.secondaryLabelColor
+            nextReminderLabel.textColor = SipTheme.Color.textSecondary
             if let next = snapshot.nextCheckpoint {
                 let minutes = snapshot.minutesToNextCheckpoint
                     ?? max(0, Int(next.at.timeIntervalSince(snapshot.now) / 60))
@@ -751,19 +824,19 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         var start = 0
         while start < values.count {
             let end = min(start + perRow, values.count)
-            let row = makeHorizontalStack(spacing: 6)
+            let row = makeHorizontalStack(spacing: SipTheme.Space.s2)
             row.distribution = .fillEqually
             for ml in values[start..<end] {
                 let button = NSButton(title: "+\(ml) ml", target: self, action: #selector(quickAddClicked(_:)))
                 button.bezelStyle = .rounded
-                button.font = NSFont.systemFont(ofSize: 12)
+                button.font = SipTheme.Font.subhead
                 button.tag = ml
                 button.translatesAutoresizingMaskIntoConstraints = false
                 row.addArrangedSubview(button)
             }
             quickAddSection.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: quickAddSection.widthAnchor).isActive = true
-            row.heightAnchor.constraint(equalToConstant: 26).isActive = true
+            row.heightAnchor.constraint(equalToConstant: 40).isActive = true
             start = end
         }
     }
@@ -815,20 +888,43 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         guard enabled else { return }
         if degraded {
             strictLabel.stringValue = "严格模式今日已降级"
-            strictLabel.textColor = NSColor.systemOrange
+            strictLabel.textColor = SipTheme.Color.warning
         } else {
             strictLabel.stringValue = "严格模式已开启"
-            strictLabel.textColor = NSColor.secondaryLabelColor
+            strictLabel.textColor = SipTheme.Color.textSecondary
         }
     }
 
     private func updateToast(_ message: String?) {
-        if let message = message, !message.isEmpty {
-            toastLabel.stringValue = message
+        let show = !(message ?? "").isEmpty
+        let key = show ? message : nil
+        guard toastShownMessage != key else { return }
+        toastShownMessage = key
+
+        let duration = SipTheme.Motion.duration(SipTheme.Motion.base)
+        if duration <= 0 {
+            toastContainer.isHidden = !show
+            toastContainer.alphaValue = show ? 1 : 0
+            toastLabel.stringValue = message ?? ""
+            return
+        }
+        if show {
+            toastLabel.stringValue = message ?? ""
             toastContainer.isHidden = false
+            toastContainer.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = duration
+                toastContainer.animator().alphaValue = 1
+            }
         } else {
-            toastContainer.isHidden = true
-            toastLabel.stringValue = ""
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = duration
+                toastContainer.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                self?.toastContainer.isHidden = true
+                self?.toastContainer.alphaValue = 1
+                self?.toastLabel.stringValue = ""
+            })
         }
     }
 
@@ -843,16 +939,16 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         let result = NSMutableAttributedString()
         let time = hhmm(entry.occurredAtUTC)
         result.append(NSAttributedString(string: time, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .font: SipTheme.Font.number(11),
+            .foregroundColor: SipTheme.Color.textSecondary,
         ]))
         result.append(NSAttributedString(string: "    \(entry.amountMl) ml", attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: NSColor.labelColor,
+            .font: SipTheme.Font.number(12, weight: .medium),
+            .foregroundColor: SipTheme.Color.textPrimary,
         ]))
         result.append(NSAttributedString(string: "  ·  \(entry.source.displayName)", attributes: [
-            .font: NSFont.systemFont(ofSize: 11),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .font: SipTheme.Font.caption,
+            .foregroundColor: SipTheme.Color.textSecondary,
         ]))
         return result
     }
