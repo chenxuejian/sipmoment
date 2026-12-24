@@ -282,7 +282,7 @@
 - 分组用卡片：`surfaceCard` 底、`radiusMd`、内边距 20、组标题 `headline` + 上下间距 8/12。
 - 校验错误：输入框描边 `danger` 1px + 行内 11pt `danger` 文案，不弹窗。
 
-### 4.4 健康提醒 Tab（11 类清单）
+### 4.4 健康提醒 Tab（12 类清单）
 
 - 表头说明条：`surfaceSunken` 底、`radiusSm`、11pt `textSecondary`，说明「强弹窗最小间隔 20–45 分钟」。
 - 每类一行卡片：`[图标 14] [名称 13] [层级 pill] ......... [间隔输入 60] 分钟 [启用开关]`；A 级在 pill 后加 `全屏` 徽标（`brandSoft` 底 + `brand` 字）。
@@ -620,4 +620,31 @@
 `PopoverController.showInDebugWindow()` 中 `PopoverView` 若为局部变量，`NSWindow.contentView` 只强持有 `NSView` 而不强持有 `NSViewController`，控制器随函数返回释放、`cancellables` 销毁，Combine 订阅全部取消，导致调试窗口倒计时仅显示首帧。修复：在 `PopoverController` 中新增 `debugViewController` 强引用并在 `close()` 释放。正式路径 `popover.contentViewController` 本就强持有，不受影响。
 
 ### 验证
-326 用例 / 27 套件全通过；业务 UI 裸色值/裸字号 0；`assert-no-network.sh` ALL PASS；`build-app.sh release universal` 7.7M；浅色/深色各 10 场景存活；连续截图验证倒计时从 `03:31` 同步递减至 `03:28`（3 秒间隔）。README 嵌入 6 张窗口级干净截图（`docs/screenshots/`），相对路径引用。
+326 用例 / 28 套件全通过；业务 UI 裸色值/裸字号 0；`assert-no-network.sh` ALL PASS；`build-app.sh release universal` 7.7M；浅色/深色各 10 场景存活；连续截图验证倒计时从 `03:31` 同步递减至 `03:28`（3 秒间隔）。README 嵌入 6 张窗口级干净截图（`docs/screenshots/`），相对路径引用。
+
+
+---
+
+## 14. 落地记录（v2.5）：提肛运动提醒、三模式主题切换与菜单栏图标改版
+
+### 目标
+用户提出三点需求：① 增加提肛运动的定时提醒；② 主页面添加主题切换按钮，支持跟随系统 / 明亮 / 暗黑；③ 菜单栏图标更明显、更明亮，并与应用 Logo 风格一致。
+
+### 提肛运动（B 级引导弹窗，默认关闭）
+- 归入 B 级而非 A 级全屏：提肛属于私密性较强的微运动，采用系统通知 / 引导弹窗呈现更得体；默认关闭，间隔默认 60 分钟，可在 5–240 分钟内下拉调整。
+- 领域与接线：`TaskIDs.pelvicFloor = "pelvicFloor"`；`TaskReminderConfig.defaults()` 增至 12 类（`tier: .guided, strongPopup: false`）；新增 `PelvicFloorTask`（继承 `ConfigurableWellnessTask`，mergePriority 38）并注册进 `AppContainer.tasks`；主面板倒计时顺序 `AppModel.countdownTaskOrder`、设置页 `wellnessTaskOrder` 与 `symbol`（`heart`）、`PopoverView.symbol(for:)`、强弹窗 `overlayBadge`（`heart.fill` / 提肛运动）同步补齐。
+- 文案：标题「做一组提肛运动」，正文「收紧盆底肌 3 秒、放松 3 秒，重复 10 次；坐姿即可完成，缓解久坐不适。」`policy` 不允许升级、不强弹窗、无 `fullScreenCopy`。
+
+### 主题切换（跟随系统 / 明亮 / 暗黑）
+- 领域模型：`AppearanceMode: String, Codable, CaseIterable`（`system` / `light` / `dark`），显示名「跟随系统 / 明亮 / 暗黑」与 SF Symbol（`circle.lefthalf.filled` / `sun.max` / `moon.stars`）；存入 `GeneralSettings.appearanceMode`，自定义 `init(from:)` 用 `decodeIfPresent` 向后兼容（旧 JSON 缺字段回落 `.system`）。
+- 主页面入口：Popover 顶部标题行右侧新增「外观按钮」（图标 + 当前模式文案，如「☀︎ 明亮」），点击弹出三选项菜单（当前项打勾），调用 `model.setAppearanceMode(_:)`。
+- 生效链路：`setAppearanceMode` → `settingsStore.updateUnvalidated` 持久化 → `NSApp.appearance = nil / .aqua / .darkAqua` → `onAppearanceChanged` 刷新菜单栏 → `refreshAll()` → Toast 提示。设置页「通用 → 外观主题」下拉与主页面按钮同源（`saveSettings` 后经 `applySettingsSideEffects` 调用 `applyAppearanceMode()`）。
+- 响应刷新：`PopoverView` 订阅 `appearanceModePublisher` 并 KVO `view.effectiveAppearance`，同步更新 `updateLayerColors()` 与按钮图标文案；`SIPMOMENT_DEBUG_APPEARANCE` 走查变量优先于持久化设置。
+
+### 菜单栏图标（与 App Logo 同风格）
+- 由 19pt 黑白模板图改为 **21pt 彩色非模板图**（`isTemplate = false`）：圆角方形青绿渐变底（#216467 → #86B5B7）+ 中央白→浅薄荷水滴（尖朝下、柔和阴影）+ 12 点顺时针白色进度环（轨道半透明白 0.32、进度弧纯白）。
+- 浅/深色菜单栏通过自适应细描边与内缘高光保持清晰；暂停=双竖线+进度弧弱化；达标=满圈亮白+水滴纯白+左上星芒；降级角标=右上角暖橙圆点并带透明间隔环。
+- Token：`SipTheme.Color.menuBarIcon*` 共 12 个新增令牌集中在 `Theme.swift`，业务代码零裸值。`MenuBarController` 移除 `button.title` 文本角标避免重复，角标数改由 `accessibilityLabel` / `toolTip` 传达。
+
+### 验证
+330 用例 / 29 套件全通过（新增 `AppearanceModeTests` 4 用例，并更新 `HealthReminderV2Tests` 的 12 类与 9 类 B/C 断言）；业务 UI 裸色值/裸字号 0；`assert-no-network.sh` ALL PASS；universal 包 7.8M；浅色/深色走查存活；专项截图核验：主页面明亮/暗黑主题按钮、设置页提肛运动行、通用页外观下拉、持久化 `appearanceMode=dark` 启动自动进入深色且按钮显示「暗黑」、菜单栏新图标清晰明亮。

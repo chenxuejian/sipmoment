@@ -4,15 +4,15 @@
 
 ## 功能
 
-- **菜单栏进度环**：实时显示今日饮水进度与百分比
-- **Popover 面板**：进度环、已喝/目标/还差、**各提醒事项实时倒计时**（每秒刷新，与检查点同源）、快捷记录（+50/+100/+250/+500）、自定义输入、今日记录列表、暂停/恢复
+- **菜单栏图标**：与应用 Logo 一致的青绿渐变圆角方 + 白色水滴 + 明亮进度环，实时显示今日饮水进度与百分比，更醒目、更明亮
+- **Popover 面板**：进度环、已喝/目标/还差、**各提醒事项实时倒计时**（每秒刷新，与检查点同源）、**外观主题切换按钮**（跟随系统 / 明亮 / 暗黑，即时生效并持久化）、快捷记录（+50/+100/+250/+500）、自定义输入、今日记录列表、暂停/恢复
 - **智能提醒**：7 状态提醒机（planned → preNotice → notified → escalated → snoozed → completed/skipped/missed）
 - **进度门控**：缺口 < max(150 ml, 8% × 目标) 时不提醒
 - **午休静默**：午休期间不生成检查点，进度保持上午段累计
 - **上下文静默**：会议白名单（按前台应用 Bundle ID）、睡眠/锁屏、空闲、手动暂停、达标后静默
 - **稍后提醒**：自定义稍后时间与次数上限，到上限记为错过
 - **后台常驻**：`⌘Q` / 关窗仅收起到后台并继续提醒；菜单栏右键「彻底退出」才真正退出
-- **11 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关与设置间隔
+- **12 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息、**提肛运动 / 盆底肌**，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关与设置间隔
 - **全屏遮罩强提醒**：默认只开 3 类，10 秒倒计时解锁、一键记录 / 完成、长按跳过；强弹窗跨任务最小间隔 20–45 分钟互斥；居中卡片式大字号布局（类别徽章 → 52pt 主标题 → 22pt 说明 → 96pt 倒计时 + 解锁进度条 → 主次按钮 → 长按跳过），层级清晰、美观大气
 - **一键静默与自动抑制**：支持静默 2 小时 / 恢复；会议白名单、专注会话 / 专注类应用前台、空闲、午休、睡眠锁屏、达标后自动抑制
 - **严格模式**（可选）：全屏提醒，10 秒倒计时解锁；长按 3 秒跳过；每日上限与连续跳过降级
@@ -38,11 +38,17 @@
 
 ![设置窗口与快速开始预设](docs/screenshots/settings-quick-start.png)
 
-### 设置 · 11 类健康提醒
+### 设置 · 12 类健康提醒
 
-A 级全屏强弹窗、B 级引导弹窗、C 级温和提示分层展示，每类可独立开关与设置间隔；支持一键静默、会议与专注自动抑制。
+A 级全屏强弹窗、B 级引导弹窗（含提肛运动 / 盆底肌）、C 级温和提示分层展示，每类可独立开关与设置间隔；支持一键静默、会议与专注自动抑制。
 
 ![健康提醒分类设置](docs/screenshots/settings-wellness.png)
+
+### 深色外观
+
+点击主面板右上角「外观」按钮，可在跟随系统 / 明亮 / 暗黑之间即时切换，所有界面与菜单栏图标同步适配。
+
+![深色外观主面板](docs/screenshots/popover-dark.png)
 
 ### 全屏强弹窗
 
@@ -66,7 +72,7 @@ A 级全屏强弹窗、B 级引导弹窗、C 级温和提示分层展示，每�
 
 ### 前置条件
 
-- macOS 13+
+- macOS 13.0 Ventura 及以上（Apple Silicon arm64 与 Intel x86_64 通用二进制；不支持 Windows / Linux / iOS）
 - Xcode Command Line Tools（`xcode-select --version`）或 Xcode
 - Swift 5.9+
 
@@ -135,7 +141,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **326 个用例 / 27 个测试套件全部通过**：
+当前 **330 个用例 / 29 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -164,9 +170,10 @@ swift build --disable-sandbox
 | EventBus | 异步事件总线 / 多订阅者广播 | 7 |
 | MenuBarBadgeChannel | 菜单栏角标降级通道 | 9 |
 | ChannelAvailability | 悬浮卡 / 全屏通道可用性与降级分支 | 13 |
-| HealthReminderV2 | 11 类提醒配置 / 强弹窗限流 / 静默与专注抑制 / 向后兼容 | 14 |
+| HealthReminderV2 | 12 类提醒配置 / 强弹窗限流 / 静默与专注抑制 / 向后兼容 | 14 |
 | AppPaths | 标准数据目录 / 环境变量覆盖（UI 走查隔离） | 2 |
 | ReminderCountdown | 各提醒事项实时倒计时推导 / 终结检查点 / 时间格式化 | 7 |
+| AppearanceMode | 外观三模式 / 编解码与向后兼容 / 提肛运动任务配置与文案 | 4 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -192,6 +199,7 @@ SIPMOMENT_DEBUG_TAB=0..5        # 配合 settings 选中指定 Tab（0 节奏/1 
 SIPMOMENT_DEBUG_APPEARANCE=dark # 强制深色外观验证 Design Tokens（不改系统设置）
 SIPMOMENT_DEBUG_SKIP_ONBOARDING=1  # 跳过首次引导
 SIPMOMENT_DEBUG_ADVANCED=1      # 默认展开设置页「高级选项」（走查用）
+SIPMOMENT_DEBUG_SCROLL_TO_BOTTOM=1 # 设置页滚动到底部，便于核验长列表末尾项（走查用）
 SIPMOMENT_DATA_DIR=/tmp/xxx     # 覆盖数据目录，走查时隔离真实记录
 ```
 
@@ -256,7 +264,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 27 个套件（326 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 29 个套件（330 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh

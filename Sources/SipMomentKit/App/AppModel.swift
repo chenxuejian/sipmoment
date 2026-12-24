@@ -94,6 +94,12 @@ final class AppModel: ObservableObject {
         didSet { _countdownsSubject.send(countdowns) }
     }
 
+    private let _appearanceModeSubject = PassthroughSubject<AppearanceMode, Never>()
+    /// 当前界面外观模式（跟随系统 / 明亮 / 暗黑），与设置持久化同步。
+    var appearanceMode: AppearanceMode = .system {
+        didSet { _appearanceModeSubject.send(appearanceMode) }
+    }
+
     private let _onboardingPresentedSubject = PassthroughSubject<Bool, Never>()
     var onboardingPresented: Bool = false {
         didSet { _onboardingPresentedSubject.send(onboardingPresented) }
@@ -128,9 +134,13 @@ final class AppModel: ObservableObject {
     var countdownsPublisher: AnyPublisher<[ReminderCountdown], Never> {
         _countdownsSubject.eraseToAnyPublisher()
     }
+    var appearanceModePublisher: AnyPublisher<AppearanceMode, Never> {
+        _appearanceModeSubject.eraseToAnyPublisher()
+    }
 
     /// 由 AppContainer 接线
     var onRefreshMenuBar: (() -> Void)?
+    var onAppearanceChanged: (() -> Void)?
     var onShowSettings: (() -> Void)?
     var onShowOnboarding: (() -> Void)?
     var onShowHistory: (() -> Void)?
@@ -159,7 +169,7 @@ final class AppModel: ObservableObject {
     private static let countdownTaskOrder: [TaskID] = [
         TaskIDs.water, TaskIDs.eyeRest, TaskIDs.standUp, TaskIDs.stretch,
         TaskIDs.posture, TaskIDs.breathing, TaskIDs.microBreak, TaskIDs.pomodoro,
-        TaskIDs.bedtime, TaskIDs.screenTime, TaskIDs.sunlight,
+        TaskIDs.bedtime, TaskIDs.screenTime, TaskIDs.sunlight, TaskIDs.pelvicFloor,
     ]
 
     private func startCountdownTimer() {
@@ -186,6 +196,45 @@ final class AppModel: ObservableObject {
         )
         if next != countdowns {
             countdowns = next
+        }
+    }
+
+    // MARK: - 外观主题（跟随系统 / 明亮 / 暗黑）
+
+    /// 启动时应用外观；走查环境变量 `SIPMOMENT_DEBUG_APPEARANCE` 优先于持久化设置。
+    func applyAppearanceMode() {
+        let env = ProcessInfo.processInfo.environment["SIPMOMENT_DEBUG_APPEARANCE"]
+        let mode: AppearanceMode
+        if env == "dark" { mode = .dark }
+        else if env == "light" { mode = .light }
+        else { mode = container?.settingsStore.settings.general.appearanceMode ?? .system }
+        appearanceMode = mode
+        Self.applyNSAppearance(mode)
+    }
+
+    /// 用户切换外观：写入设置、即时生效并刷新菜单栏图标与各界面。
+    func setAppearanceMode(_ mode: AppearanceMode) {
+        guard let container = container else { return }
+        do {
+            try container.settingsStore.updateUnvalidated { settings in
+                settings.general.appearanceMode = mode
+            }
+            settings = container.settingsStore.settings
+            appearanceMode = mode
+            Self.applyNSAppearance(mode)
+            onAppearanceChanged?()
+            refreshAll()
+            showToast("已切换为「\(mode.displayName)」外观")
+        } catch {
+            showToast("切换外观失败：\(error.localizedDescription)")
+        }
+    }
+
+    private static func applyNSAppearance(_ mode: AppearanceMode) {
+        switch mode {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
     }
 

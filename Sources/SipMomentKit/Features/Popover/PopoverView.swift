@@ -11,9 +11,12 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     private let model: AppModel
     private var cancellables = Set<AnyCancellable>()
+    private var appearanceObservation: NSKeyValueObservation?
 
     // 顶部
     private let dateLabel = NSTextField(labelWithString: "")
+    // 外观主题切换按钮（跟随系统 / 明亮 / 暗黑）
+    private let appearanceButton = NSButton()
     // 进度环
     private let ringView = ProgressRingView(frame: .zero)
     // 关键数字
@@ -82,6 +85,21 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         bind()
         refreshAll()
         updateLayerColors()
+        appearanceObservation = view.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.updateLayerColors()
+                self.updateAppearanceButton(self.model.appearanceMode)
+            }
+        }
+    }
+
+    /// 按当前外观模式更新主题按钮的图标与文案。
+    private func updateAppearanceButton(_ mode: AppearanceMode) {
+        appearanceButton.title = mode.displayName
+        appearanceButton.image = NSImage(systemSymbolName: mode.symbolName, accessibilityDescription: mode.displayName)
+        appearanceButton.imagePosition = .imageLeading
+        appearanceButton.setAccessibilityValue(mode.displayName)
     }
 
     // MARK: - 搭建 UI
@@ -101,16 +119,32 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
             rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -SipTheme.Space.page),
         ])
 
-        // 1) 顶部：标题 + 日期
+        // 1) 顶部：标题 + 外观主题切换 + 日期
         let header = makeHorizontalStack(spacing: 8)
         let titleLabel = makeLabel("饮刻", font: SipTheme.Font.title3)
         dateLabel.font = SipTheme.Font.caption
         dateLabel.textColor = SipTheme.Color.textSecondary
         dateLabel.alignment = .right
         dateLabel.translatesAutoresizingMaskIntoConstraints = false
+        dateLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        appearanceButton.bezelStyle = .rounded
+        appearanceButton.controlSize = .small
+        appearanceButton.font = SipTheme.Font.caption
+        appearanceButton.contentTintColor = SipTheme.Color.brand
+        appearanceButton.target = self
+        appearanceButton.action = #selector(showAppearanceMenu(_:))
+        appearanceButton.translatesAutoresizingMaskIntoConstraints = false
+        appearanceButton.setContentHuggingPriority(.required, for: .horizontal)
+        appearanceButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        appearanceButton.toolTip = "切换界面外观：跟随系统 / 明亮 / 暗黑"
+        appearanceButton.setAccessibilityLabel("切换界面外观")
+        updateAppearanceButton(model.appearanceMode)
+
         let headerSpacer = makeSpacer()
         header.addArrangedSubview(titleLabel)
         header.addArrangedSubview(headerSpacer)
+        header.addArrangedSubview(appearanceButton)
         header.addArrangedSubview(dateLabel)
         rootStack.addArrangedSubview(header)
         header.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
@@ -505,6 +539,13 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         model.countdownsPublisher
             .sink { [weak self] items in self?.updateCountdowns(items) }
             .store(in: &cancellables)
+
+        model.appearanceModePublisher
+            .sink { [weak self] mode in
+                self?.updateAppearanceButton(mode)
+                self?.updateLayerColors()
+            }
+            .store(in: &cancellables)
     }
 
     /// 刷新各提醒事项倒计时区块（任务图标与层级取自设置）。
@@ -528,6 +569,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         case TaskIDs.posture: return "figure.seated.side"
         case TaskIDs.breathing: return "wind"
         case TaskIDs.microBreak: return "cup.and.saucer"
+        case TaskIDs.pelvicFloor: return "heart"
         case TaskIDs.pomodoro: return "timer"
         case TaskIDs.bedtime: return "moon.stars"
         case TaskIDs.screenTime: return "desktopcomputer"
@@ -609,6 +651,9 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
         // 各提醒事项倒计时
         updateCountdowns(model.countdowns)
+
+        // 外观主题按钮
+        updateAppearanceButton(model.appearanceMode)
 
         // Toast
         updateToast(model.toast)
@@ -884,6 +929,25 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         default:
             model.requestNotificationAuthorization()
         }
+    }
+
+    @objc private func showAppearanceMenu(_ sender: NSButton) {
+        let menu = NSMenu()
+        for mode in AppearanceMode.allCases {
+            let item = NSMenuItem(title: mode.displayName, action: #selector(selectAppearanceMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode.rawValue
+            item.state = model.appearanceMode == mode ? .on : .off
+            item.image = NSImage(systemSymbolName: mode.symbolName, accessibilityDescription: mode.displayName)
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func selectAppearanceMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let mode = AppearanceMode(rawValue: raw) else { return }
+        model.setAppearanceMode(mode)
     }
 
     @objc private func openSettings() {

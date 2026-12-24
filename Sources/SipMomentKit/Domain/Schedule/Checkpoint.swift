@@ -19,6 +19,7 @@ public enum TaskIDs {
     public static let bedtime: TaskID = "bedtime"
     public static let screenTime: TaskID = "screenTime"
     public static let sunlight: TaskID = "sunlight"
+    public static let pelvicFloor: TaskID = "pelvicFloor"
     public static let system: TaskID = "system"
 }
 

@@ -78,7 +78,7 @@ final class AppContainer {
         let bus = EventBus()
         let stateStore = ReminderStateStore(day: LocalDate(date: clock.now, calendar: calendar))
 
-        // 3) 注册任务（A 级 3 类 + B/C 级 8 类，共 11 类健康提醒）
+        // 3) 注册任务（A 级 3 类 + B/C 级 9 类，共 12 类健康提醒）
         let tasks: [any WellnessTask] = [
             WaterTask(),
             EyeRestTask(),
@@ -90,7 +90,8 @@ final class AppContainer {
             PomodoroTask(),
             BedtimeTask(),
             ScreenTimeTask(),
-            SunlightTask()
+            SunlightTask(),
+            PelvicFloorTask()
         ]
 
         // 4) 系统能力
@@ -233,6 +234,7 @@ final class AppContainer {
             self.model.refreshAll()
         }
 
+        model.applyAppearanceMode()
         model.refreshAll()
 
         // 首次启动：Onboarding（走查脚本可用 SIPMOMENT_DEBUG_SKIP_ONBOARDING 跳过）
@@ -374,6 +376,9 @@ final class AppContainer {
         model.onRefreshMenuBar = { [weak self] in
             self?.refreshMenuBar()
         }
+        model.onAppearanceChanged = { [weak self] in
+            self?.refreshMenuBar()
+        }
         model.onShowSettings = { [weak self] in
             guard let self = self else { return }
             if self.settingsWindowController == nil {
@@ -500,6 +505,10 @@ final class AppContainer {
     func applySettingsSideEffects(previous: AppSettings, new: AppSettings) {
         // Dock 图标
         NSApp.setActivationPolicy(new.general.showDockIcon ? .regular : .accessory)
+        // 外观模式（设置页保存时若改动则即时生效）
+        if previous.general.appearanceMode != new.general.appearanceMode {
+            model.applyAppearanceMode()
+        }
         // 空闲阈值
         sleepMonitor.currentIdleThresholdMinutes = new.quiet.idleThresholdMinutes
         // 检查点重排 + 通知引擎（reducer 会按 B7 对齐已有状态）

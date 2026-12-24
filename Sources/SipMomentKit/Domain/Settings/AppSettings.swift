@@ -2,6 +2,29 @@ import Foundation
 
 // MARK: - 分组设置
 
+/// 界面外观模式（跟随系统 / 明亮 / 暗黑）。
+public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
+    case system
+    case light
+    case dark
+
+    public var displayName: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "明亮"
+        case .dark: return "暗黑"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon.stars"
+        }
+    }
+}
+
 public enum ReminderStyle: String, Codable, Sendable, CaseIterable {
     case gentle
     case strict
@@ -30,7 +53,7 @@ public enum ReminderTier: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// 单类健康提醒的独立配置（11 类任务通用）。
+/// 单类健康提醒的独立配置（12 类任务通用）。
 public struct TaskReminderConfig: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var intervalMinutes: Int
@@ -58,7 +81,8 @@ public struct TaskReminderConfig: Codable, Equatable, Sendable {
             TaskIDs.pomodoro: TaskReminderConfig(enabled: false, intervalMinutes: 25, tier: .gentle, strongPopup: false),
             TaskIDs.bedtime: TaskReminderConfig(enabled: false, intervalMinutes: 180, tier: .gentle, strongPopup: false),
             TaskIDs.screenTime: TaskReminderConfig(enabled: false, intervalMinutes: 120, tier: .gentle, strongPopup: false),
-            TaskIDs.sunlight: TaskReminderConfig(enabled: false, intervalMinutes: 180, tier: .gentle, strongPopup: false)
+            TaskIDs.sunlight: TaskReminderConfig(enabled: false, intervalMinutes: 180, tier: .gentle, strongPopup: false),
+            TaskIDs.pelvicFloor: TaskReminderConfig(enabled: false, intervalMinutes: 60, tier: .guided, strongPopup: false)
         ]
     }
 }
@@ -121,7 +145,7 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
     public var suppressDuringMeetings: Bool = true
     /// 专注会话 / 专注类应用前台时自动抑制强弹窗
     public var suppressDuringFocus: Bool = true
-    /// 11 类健康提醒的独立配置
+    /// 12 类健康提醒的独立配置
     public var taskConfigs: [TaskID: TaskReminderConfig] = TaskReminderConfig.defaults()
 
     public init() {}
@@ -226,8 +250,24 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
     public var onboardingCompleted: Bool = false
     /// 0 = 永久（默认）；可选 365 / 730
     public var retentionDays: Int = 0
+    /// 界面外观模式（跟随系统 / 明亮 / 暗黑），默认跟随系统
+    public var appearanceMode: AppearanceMode = .system
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case showDockIcon, launchAtLogin, onboardingCompleted, retentionDays, appearanceMode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = GeneralSettings()
+        showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? d.showDockIcon
+        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
+        onboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted) ?? d.onboardingCompleted
+        retentionDays = try c.decodeIfPresent(Int.self, forKey: .retentionDays) ?? d.retentionDays
+        appearanceMode = try c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode) ?? d.appearanceMode
+    }
 }
 
 public struct PauseSettings: Codable, Equatable, Sendable {

@@ -15,6 +15,7 @@ private extension TaskIDs {
         case posture: return ("person.crop.rectangle", "姿势提醒")
         case breathing: return ("wind", "呼吸放松")
         case microBreak: return ("cup.and.saucer.fill", "微休息")
+        case pelvicFloor: return ("heart.fill", "提肛运动")
         case pomodoro: return ("timer", "番茄专注")
         case bedtime: return ("moon.stars.fill", "作息提醒")
         case screenTime: return ("desktopcomputer", "屏幕时间")

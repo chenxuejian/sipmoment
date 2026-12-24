@@ -59,6 +59,8 @@ final class SettingsView: NSViewController {
     let soundTitles = ["Glass", "Bottle", "Ping", "none"]
     let retentionValues = [0, 365, 730]
     let retentionTitles = ["永久", "365 天", "730 天"]
+    let appearanceModes = AppearanceMode.allCases
+    var appearancePopup: NSPopUpButton?
 
     // MARK: - 候选值表
 
@@ -375,6 +377,7 @@ final class SettingsView: NSViewController {
         stylePopup?.selectItem(at: draft.reminder.style == .strict ? 1 : 0)
         soundPopup?.selectItem(at: soundNames.firstIndex(of: draft.reminder.soundName) ?? 0)
         retentionPopup?.selectItem(at: retentionValues.firstIndex(of: draft.general.retentionDays) ?? 0)
+        appearancePopup?.selectItem(at: appearanceModes.firstIndex(of: draft.general.appearanceMode) ?? 0)
 
         updatePresetHighlight()
         // 只读状态行
@@ -557,6 +560,10 @@ final class SettingsView: NSViewController {
             case .retention:
                 if index >= 0 && index < retentionValues.count {
                     draft.general.retentionDays = retentionValues[index]
+                }
+            case .appearanceMode:
+                if index >= 0 && index < appearanceModes.count {
+                    draft.general.appearanceMode = appearanceModes[index]
                 }
             }
         } else if let key = choiceKinds[oid],

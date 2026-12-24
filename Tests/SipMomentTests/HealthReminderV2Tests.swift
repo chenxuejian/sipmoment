@@ -49,9 +49,9 @@ enum HealthReminderV2Tests {
     static var suite: TestSuite {
         TestSuite(name: "HealthReminderV2", cases: [
 
-            TestCase(name: "TaskReminderConfig.defaults 覆盖 11 类且默认只开 3 类强弹窗") {
+            TestCase(name: "TaskReminderConfig.defaults 覆盖 12 类且默认只开 3 类强弹窗") {
                 let configs = TaskReminderConfig.defaults()
-                try expectEqual(configs.count, 11)
+                try expectEqual(configs.count, 12)
                 let enabled = configs.filter { $0.value.enabled }.keys.sorted()
                 try expectEqual(enabled, [TaskIDs.eyeRest, TaskIDs.standUp, TaskIDs.water].sorted())
                 let strong = configs.filter { $0.value.strongPopup }.keys.sorted()
@@ -60,6 +60,7 @@ enum HealthReminderV2Tests {
                     TaskIDs.water: .strong, TaskIDs.eyeRest: .strong, TaskIDs.standUp: .strong,
                     TaskIDs.stretch: .guided, TaskIDs.posture: .guided,
                     TaskIDs.breathing: .guided, TaskIDs.microBreak: .guided,
+                    TaskIDs.pelvicFloor: .guided,
                     TaskIDs.pomodoro: .gentle, TaskIDs.bedtime: .gentle,
                     TaskIDs.screenTime: .gentle, TaskIDs.sunlight: .gentle
                 ]
@@ -246,12 +247,12 @@ enum HealthReminderV2Tests {
                 try expect(!hasFullScreen, "静默命中不应弹全屏")
             },
 
-            TestCase(name: "8 类 B/C 级任务默认关闭，开启后生成检查点与文案") {
+            TestCase(name: "9 类 B/C 级任务默认关闭，开启后生成检查点与文案") {
                 let tasks: [any WellnessTask] = [
                     StretchTask(), PostureTask(), BreathingTask(), MicroBreakTask(),
-                    PomodoroTask(), BedtimeTask(), ScreenTimeTask(), SunlightTask()
+                    PelvicFloorTask(), PomodoroTask(), BedtimeTask(), ScreenTimeTask(), SunlightTask()
                 ]
-                try expectEqual(tasks.count, 8)
+                try expectEqual(tasks.count, 9)
                 let context = TaskContext(now: cal.date(on: day, minuteOfDay: 600),
                                           schedule: .default, settings: .default, calendar: cal,
                                           drankMl: 0, expectedMl: 0, shortfallMl: 0, isSnoozeResume: false)
@@ -290,7 +291,7 @@ enum HealthReminderV2Tests {
                 try expect(!decoded.standUpEnabled)
                 try expect(decoded.strongPopupsEnabled, "缺失的新字段回落默认 true")
                 try expectEqual(decoded.strongPopupMinIntervalMinutes, 30)
-                try expectEqual(decoded.taskConfigs.count, 11)
+                try expectEqual(decoded.taskConfigs.count, 12)
             },
         ])
     }

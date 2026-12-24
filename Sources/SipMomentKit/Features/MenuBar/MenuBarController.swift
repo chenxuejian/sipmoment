@@ -94,7 +94,7 @@ final class MenuBarController: NSObject {
 
     private func configureButton() {
         guard let button = statusItem.button else { return }
-        button.image = ProgressRingRenderer.ringImage(progress: 0)
+        button.image = ProgressRingRenderer.ringImage(progress: 0, appearance: button.effectiveAppearance)
         button.imagePosition = .imageLeading
         button.target = self
         button.action = #selector(handleClick(_:))
@@ -175,20 +175,19 @@ final class MenuBarController: NSObject {
             progress: progress,
             isPaused: lastSnapshot.isPaused,
             isGoalReached: lastSnapshot.isGoalReached,
-            badge: badgeCount
+            badge: badgeCount,
+            appearance: button.effectiveAppearance
         )
 
-        if badgeCount > 0 {
-            // 无通知权限时的降级角标（不得静默失败）
-            button.title = " \(badgeCount)"
-            button.imagePosition = .imageLeading
-            button.font = SipTheme.Font.number(11, weight: .medium)
-        } else {
-            button.title = ""
-        }
+        // 角标已由彩色图标右上角的小圆点承载，不再叠加 title 文本，避免重复角标。
+        button.title = ""
+        button.imagePosition = .imageLeading
 
-        button.setAccessibilityLabel(lastSnapshot.accessibilityLabel)
-        button.toolTip = lastSnapshot.isPaused ? "饮刻 · 已暂停" : "饮刻 · \(lastSnapshot.percent)%"
+        // 降级角标数量仍通过无障碍标签与悬停提示传达，不静默失败。
+        let badgeSuffix = badgeCount > 0 ? "，\(badgeCount) 条未读提醒" : ""
+        button.setAccessibilityLabel(lastSnapshot.accessibilityLabel + badgeSuffix)
+        let tip = lastSnapshot.isPaused ? "饮刻 · 已暂停" : "饮刻 · \(lastSnapshot.percent)%"
+        button.toolTip = badgeCount > 0 ? "\(tip) · \(badgeCount) 条未读提醒" : tip
     }
 
     func showPopover() {

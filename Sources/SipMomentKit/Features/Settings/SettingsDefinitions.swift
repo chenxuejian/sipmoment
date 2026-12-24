@@ -76,6 +76,7 @@ enum PopupKind: Hashable {
     case style
     case sound
     case retention
+    case appearanceMode
 }
 
 /// 顶部「快速开始」三套预设：开箱即用，一键写入并保存全部选项。

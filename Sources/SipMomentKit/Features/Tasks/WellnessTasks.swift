@@ -328,3 +328,14 @@ public final class SunlightTask: ConfigurableWellnessTask {
                          mergePriority: 5)
     }
 }
+
+/// B 级：提肛运动 / 盆底肌训练（久坐时可悄悄完成，默认关闭）。
+public final class PelvicFloorTask: ConfigurableWellnessTask {
+    public override var spec: WellnessTaskSpec {
+        WellnessTaskSpec(id: TaskIDs.pelvicFloor,
+                         displayName: "提肛运动",
+                         title: "做一组提肛运动",
+                         body: "收紧盆底肌 3 秒、放松 3 秒，重复 10 次；坐姿即可完成，缓解久坐不适。",
+                         mergePriority: 38)
+    }
+}

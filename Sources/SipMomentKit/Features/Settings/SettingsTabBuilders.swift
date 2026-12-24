@@ -209,6 +209,13 @@ extension SettingsView {
             content.trailingAnchor.constraint(equalTo: documentView.trailingAnchor, constant: -SipTheme.Space.s4),
             content.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -SipTheme.Space.s4),
         ])
+        // 走查专用：SIPMOMENT_DEBUG_SCROLL_TO_BOTTOM=1 时初始滚动到底部以核验列表末尾项
+        if ProcessInfo.processInfo.environment["SIPMOMENT_DEBUG_SCROLL_TO_BOTTOM"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                scrollView.contentView.scroll(to: NSPoint(x: 0, y: max(0, documentView.frame.height - scrollView.contentView.bounds.height)))
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+            }
+        }
         return container
     }
 
@@ -321,7 +328,7 @@ extension SettingsView {
         return makeScrollTab(stack)
     }
 
-    // MARK: - Tab：健康提醒（11 类 + 强弹窗规则）
+    // MARK: - Tab：健康提醒（12 类 + 强弹窗规则）
 
     static let wellnessTaskOrder: [(TaskID, String)] = [
         (TaskIDs.water, "喝水 / 补水"),
@@ -331,6 +338,7 @@ extension SettingsView {
         (TaskIDs.posture, "颈肩姿势 / 人体工学"),
         (TaskIDs.breathing, "呼吸放松 / 减压"),
         (TaskIDs.microBreak, "通用微休息 / 长休息"),
+        (TaskIDs.pelvicFloor, "提肛运动 / 盆底肌"),
         (TaskIDs.pomodoro, "专注与番茄钟"),
         (TaskIDs.bedtime, "下班 / 作息 / 睡前护眼"),
         (TaskIDs.screenTime, "屏幕使用时间 / 数字健康"),
@@ -346,6 +354,7 @@ extension SettingsView {
         case TaskIDs.posture: return "figure.seated.side"
         case TaskIDs.breathing: return "wind"
         case TaskIDs.microBreak: return "cup.and.saucer"
+        case TaskIDs.pelvicFloor: return "heart"
         case TaskIDs.pomodoro: return "timer"
         case TaskIDs.bedtime: return "moon.stars"
         case TaskIDs.screenTime: return "desktopcomputer"
@@ -450,7 +459,7 @@ extension SettingsView {
             taskRows.append(container)
         }
 
-        addGroupCard("提醒类型（11 类，可独立开关与设置间隔）", taskRows, to: stack, spacing: SipTheme.Space.s2)
+        addGroupCard("提醒类型（12 类，可独立开关与设置间隔）", taskRows, to: stack, spacing: SipTheme.Space.s2)
         return makeScrollTab(stack)
     }
 
@@ -512,6 +521,9 @@ extension SettingsView {
         let retentionPopup = makePopup(kind: .retention, titles: retentionTitles, width: 120)
         self.retentionPopup = retentionPopup
 
+        let appearancePopup = makePopup(kind: .appearanceMode, titles: appearanceModes.map(\.displayName), width: 140)
+        self.appearancePopup = appearancePopup
+
         let actionRow = makeStack(orientation: .horizontal, spacing: 8, alignment: .centerY)
         actionRow.addArrangedSubview(makeButton("重新打开引导", action: #selector(openOnboardingClicked)))
         actionRow.addArrangedSubview(makeButton("复制诊断信息", action: #selector(copyDiagnosticsClicked)))
@@ -521,6 +533,7 @@ extension SettingsView {
             formRow("", control: makeCheckbox(title: "显示 Dock 图标", kind: .showDockIcon)),
             formRow("", control: makeCheckbox(title: "登录时启动", kind: .launchAtLogin)),
             formRow("", control: launchStatus),
+            formRow("外观主题", control: appearancePopup),
             formRow("数据保留", control: retentionPopup),
             actionRow,
         ], to: stack, fillWidth: false)

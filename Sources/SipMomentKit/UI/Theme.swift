@@ -86,6 +86,31 @@ enum SipTheme {
             return brand.withAlphaComponent(isDark ? 0.22 : 0.15)
         }
 
+        // MARK: 菜单栏彩色图标（与 App Logo 同色系）
+
+        /// 圆角方形渐变起点（左上深青，与 Logo 一致）。
+        static let menuBarIconGradientStart = NSColor(hex: 0x216467)
+        /// 圆角方形渐变终点（右下浅青蓝，与 Logo 一致）。
+        static let menuBarIconGradientEnd = NSColor(hex: 0x86B5B7)
+        /// 中央水滴渐变起点（顶部纯白）。
+        static let menuBarIconDropTop = NSColor(hex: 0xFFFFFF)
+        /// 中央水滴渐变终点（尖端浅薄荷，与 Logo 一致）。
+        static let menuBarIconDropBottom = NSColor(hex: 0xC3E6DF)
+        /// 图标细描边：浅色菜单栏深青压边、深色菜单栏浅薄荷提亮。
+        static let menuBarIconRim = dynamicAlpha(light: (0x1A4E51, 0.55), dark: (0xBFE3E0, 0.60))
+        /// 图标内缘高光。
+        static let menuBarIconHighlight = NSColor.white.withAlphaComponent(0.22)
+        /// 进度环轨道（半透明白）。
+        static let menuBarIconTrack = NSColor.white.withAlphaComponent(0.32)
+        /// 进度弧 / 暂停竖线（实心白）。
+        static let menuBarIconProgress = NSColor.white
+        /// 暂停态弱化进度弧。
+        static let menuBarIconProgressMuted = NSColor.white.withAlphaComponent(0.40)
+        /// 水滴与暂停竖线的柔和阴影。
+        static let menuBarIconDropShadow = NSColor(hex: 0x0E3B3E, alpha: 0.28)
+        /// 无通知权限降级角标（暖橙，与青绿底及白色进度弧形成强对比）。
+        static let menuBarIconBadge = dynamic(light: 0xFF8A3D, dark: 0xFFB340)
+
         // MARK: 状态底色
 
         static func soft(_ base: NSColor, light: CGFloat = 0.10, dark: CGFloat = 0.16) -> NSColor {
