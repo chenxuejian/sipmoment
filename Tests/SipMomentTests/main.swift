@@ -32,6 +32,7 @@ runner.add(ChannelContractsTests.suite)
 runner.add(EventBusTests.suite)
 runner.add(MenuBarBadgeChannelTests.suite)
 runner.add(ChannelAvailabilityTests.suite)
+runner.add(HealthReminderV2Tests.suite)
 
 let success = runner.run()
 exit(success ? 0 : 1)

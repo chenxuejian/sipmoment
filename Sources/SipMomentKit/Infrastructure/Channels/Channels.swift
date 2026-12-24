@@ -129,7 +129,7 @@ public final class FullScreenBreakChannel: ReminderChannel {
     /// 真正的全屏呈现入口（由 EffectRunner 调用）。
     @discardableResult
     public func presentFullScreen(_ request: FullScreenRequest) -> WindowID {
-        if request.taskID == TaskIDs.water, settingsProvider().reminder.soundEnabled {
+        if settingsProvider().reminder.soundEnabled {
             soundPlayer.play(named: settingsProvider().reminder.soundName)
         }
         return overlay.presentFullScreen(request)

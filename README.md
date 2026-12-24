@@ -11,13 +11,16 @@
 - **午休静默**：午休期间不生成检查点，进度保持上午段累计
 - **上下文静默**：会议白名单（按前台应用 Bundle ID）、睡眠/锁屏、空闲、手动暂停、达标后静默
 - **稍后提醒**：自定义稍后时间与次数上限，到上限记为错过
+- **后台常驻**：`⌘Q` / 关窗仅收起到后台并继续提醒；菜单栏右键「彻底退出」才真正退出
+- **11 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关与设置间隔
+- **全屏遮罩强提醒**：默认只开 3 类，10 秒倒计时解锁、一键记录 / 完成、长按跳过；强弹窗跨任务最小间隔 20–45 分钟互斥
+- **一键静默与自动抑制**：支持静默 2 小时 / 恢复；会议白名单、专注会话 / 专注类应用前台、空闲、午休、睡眠锁屏、达标后自动抑制
 - **严格模式**（可选）：全屏提醒，10 秒倒计时解锁；长按 3 秒跳过；每日上限与连续跳过降级
 - **悬浮倒计时卡片**（可选）：倒计时自动关闭，不抢焦点
-- **设置窗口**：5 个 Tab（节奏/目标/提醒/数据/通用），实时校验、红字提示
+- **设置窗口**：6 个 Tab（节奏/目标/提醒/健康提醒/数据/通用），实时校验、红字提示
 - **历史记录**：7/30 天切换、达标天数/平均达标率/总饮水统计、柱状图与每日列表
 - **数据导出/导入**：JSON / CSV 格式，按日期合并，幂等
 - **三步引导**：工作时段 → 目标与杯量（可按体重推荐）→ 提醒风格与通知权限
-- **护眼 / 起身提醒**（默认关闭）
 
 ## 构建
 
@@ -92,7 +95,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **303 个用例 / 25 个测试套件全部通过**：
+当前 **317 个用例 / 26 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -112,7 +115,7 @@ swift build --disable-sandbox
 | NotificationCopy | 通知文案 | 9 |
 | AppSettings | 应用设置 | 12 |
 | PolicyPipeline | 策略管线（Quiet/Gate） | 11 |
-| WellnessTask | 扩展任务（护眼/起身） | 11 |
+| WellnessTask | 扩展任务（护眼/起身/强弹窗参数） | 11 |
 | Persistence | SQLite 持久化 / 迁移 / 设置存储 | 24 |
 | ExportImport | 导出、导入、备份 | 22 |
 | ProgressService | 进度服务 / 提醒状态存储 | 15 |
@@ -121,6 +124,7 @@ swift build --disable-sandbox
 | EventBus | 异步事件总线 / 多订阅者广播 | 7 |
 | MenuBarBadgeChannel | 菜单栏角标降级通道 | 9 |
 | ChannelAvailability | 悬浮卡 / 全屏通道可用性与降级分支 | 13 |
+| HealthReminderV2 | 11 类提醒配置 / 强弹窗限流 / 静默与专注抑制 / 向后兼容 | 14 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -142,7 +146,7 @@ SIPMOMENT_DEBUG_OPEN=popover    /Applications/SipMoment.app/Contents/MacOS/SipMo
 SIPMOMENT_DEBUG_OPEN=onboarding /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_OPEN=fullscreen /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_OPEN=floatingcard /Applications/SipMoment.app/Contents/MacOS/SipMoment
-SIPMOMENT_DEBUG_TAB=0..4        # 配合 settings 选中指定 Tab（0 节奏/1 目标/2 提醒/3 数据/4 通用）
+SIPMOMENT_DEBUG_TAB=0..5        # 配合 settings 选中指定 Tab（0 节奏/1 目标/2 提醒/3 健康提醒/4 数据/5 通用）
 ```
 
 ## 隐私
@@ -176,7 +180,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 25 个套件（303 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 26 个套件（317 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json
 ├── scripts/                    # build-app.sh, assert-no-network.sh
 ├── Package.swift

@@ -134,10 +134,21 @@ final class ReminderEngine {
                 desired[WakeupKey.window(id)] = notifiedAt.addingTimeInterval(
                     TimeInterval(ReminderConstants.responseWindowMinutes * 60)
                 )
-                if ctx.settings.strictMode, !ctx.settings.isStrictDegraded(at: ctx.now) {
-                    desired[WakeupKey.escalate(id)] = notifiedAt.addingTimeInterval(
-                        TimeInterval(max(0, ctx.settings.reminder.escalationDelaySeconds))
-                    )
+                let policy = ctx.policies[cp.taskID] ?? .water
+                let wantsStrong = policy.strongPopup && ctx.settings.reminder.strongPopupsEnabled
+                let wantsLegacy = ctx.settings.strictMode && policy.allowsEscalation
+                if wantsStrong || wantsLegacy,
+                   !ctx.settings.isStrictDegraded(at: ctx.now) {
+                    var throttled = false
+                    if wantsStrong, let last = ctx.lastStrongPopupAt {
+                        let minutes = max(20, min(45, ctx.settings.reminder.strongPopupMinIntervalMinutes))
+                        throttled = ctx.now.timeIntervalSince(last) < TimeInterval(minutes * 60)
+                    }
+                    if !throttled {
+                        desired[WakeupKey.escalate(id)] = notifiedAt.addingTimeInterval(
+                            TimeInterval(max(0, ctx.settings.reminder.escalationDelaySeconds))
+                        )
+                    }
                 }
             case .escalated(_, _, let unlockableAt):
                 desired[WakeupKey.window(id)] = unlockableAt.addingTimeInterval(

@@ -285,6 +285,74 @@ final class AppModel: ObservableObject {
         log(amountMl: amountMl, source: .overlay)
     }
 
+    /// 全屏遮罩「已完成，继续工作」：标记完成但不记饮水量。
+    func completeActive() {
+        guard let container = container else { return }
+        guard let checkpoint = container.stateStore.activeCheckpoint() else {
+            showToast("当前没有待处理的提醒")
+            return
+        }
+        Task { [engine = container.engine] in
+            await engine.handle(.userLogged(entryID: "wellness-complete-\(checkpoint.id)",
+                                            amountMl: 0,
+                                            checkpointID: checkpoint.id))
+        }
+    }
+
+    // MARK: - 后台常驻
+
+    /// 收起到后台常驻（⌘Q / 关窗 / 底部按钮）。
+    func collapseToBackground() {
+        container?.collapseToBackground()
+    }
+
+    // MARK: - 一键静默 / 专注会话
+
+    var isSilenced: Bool {
+        guard let until = settings.reminder.silenceAllUntil else { return false }
+        return until > (container?.clock.now ?? Date())
+    }
+
+    func silenceAll(hours: Int = 2) {
+        guard let container = container else { return }
+        let until = container.clock.now.addingTimeInterval(TimeInterval(hours * 3600))
+        do {
+            try container.settingsStore.updateUnvalidated { settings in
+                settings.reminder.silenceAllUntil = until
+            }
+            settings = container.settingsStore.settings
+            refreshAll()
+            showToast("已静默 \(hours) 小时，到 \(Self.timeText(until, calendar: container.calendar)) 恢复")
+        } catch {
+            showToast("静默失败：\(error.localizedDescription)")
+        }
+    }
+
+    func resumeSilence() {
+        guard let container = container else { return }
+        do {
+            try container.settingsStore.updateUnvalidated { settings in
+                settings.reminder.silenceAllUntil = nil
+            }
+            settings = container.settingsStore.settings
+            refreshAll()
+            showToast("已恢复提醒")
+        } catch {
+            showToast("恢复失败：\(error.localizedDescription)")
+        }
+    }
+
+    var isFocusSessionActive: Bool {
+        container?.coordinator.isFocusSessionActive ?? false
+    }
+
+    func setFocusSessionActive(_ active: Bool) {
+        guard let container = container else { return }
+        container.coordinator.isFocusSessionActive = active
+        refreshAll()
+        showToast(active ? "已进入专注模式，强弹窗将自动抑制" : "已退出专注模式")
+    }
+
     // MARK: - 暂停
 
     func pause(_ scope: PauseScope) {

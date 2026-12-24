@@ -88,6 +88,16 @@ public struct FullScreenRequest: Equatable, Sendable {
     public let unlockableAt: Date
     public let confirmAmountMl: Int
     public let snoozeMinutes: Int
+    /// v2：确认按钮文案（nil 时用「我喝了 N ml」）
+    public let confirmButtonTitle: String?
+    /// v2：稍后按钮文案（nil 时用「稍后 N 分钟」）
+    public let snoozeButtonTitle: String?
+    /// v2：是否显示「长按跳过」
+    public let allowsLongPressSkip: Bool
+    /// v2：是否显示「退出严格模式」
+    public let allowsExitStrictMode: Bool
+    /// v2：确认时是否记录饮水量（false 表示仅标记完成）
+    public let shouldLogWater: Bool
 
     public init(windowID: WindowID,
                 checkpointID: String,
@@ -97,7 +107,12 @@ public struct FullScreenRequest: Equatable, Sendable {
                 countdownSeconds: Int,
                 unlockableAt: Date,
                 confirmAmountMl: Int,
-                snoozeMinutes: Int) {
+                snoozeMinutes: Int,
+                confirmButtonTitle: String? = nil,
+                snoozeButtonTitle: String? = nil,
+                allowsLongPressSkip: Bool = true,
+                allowsExitStrictMode: Bool = true,
+                shouldLogWater: Bool = true) {
         self.windowID = windowID
         self.checkpointID = checkpointID
         self.taskID = taskID
@@ -107,6 +122,11 @@ public struct FullScreenRequest: Equatable, Sendable {
         self.unlockableAt = unlockableAt
         self.confirmAmountMl = confirmAmountMl
         self.snoozeMinutes = snoozeMinutes
+        self.confirmButtonTitle = confirmButtonTitle
+        self.snoozeButtonTitle = snoozeButtonTitle
+        self.allowsLongPressSkip = allowsLongPressSkip
+        self.allowsExitStrictMode = allowsExitStrictMode
+        self.shouldLogWater = shouldLogWater
     }
 }
 

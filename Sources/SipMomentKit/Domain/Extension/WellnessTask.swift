@@ -30,6 +30,36 @@ public struct TaskContext {
     }
 }
 
+/// 全屏遮罩强提醒的文案与行为参数（由任务自己提供，reducer 不写死文案）。
+public struct FullScreenCopy: Equatable, Sendable {
+    public let headline: String
+    public let detail: String
+    public let confirmButtonTitle: String
+    public let snoozeButtonTitle: String?
+    public let allowsLongPressSkip: Bool
+    public let allowsExitStrictMode: Bool
+    public let shouldLogWater: Bool
+    public let countdownSeconds: Int
+
+    public init(headline: String,
+                detail: String,
+                confirmButtonTitle: String,
+                snoozeButtonTitle: String? = nil,
+                allowsLongPressSkip: Bool = true,
+                allowsExitStrictMode: Bool = true,
+                shouldLogWater: Bool = true,
+                countdownSeconds: Int = 10) {
+        self.headline = headline
+        self.detail = detail
+        self.confirmButtonTitle = confirmButtonTitle
+        self.snoozeButtonTitle = snoozeButtonTitle
+        self.allowsLongPressSkip = allowsLongPressSkip
+        self.allowsExitStrictMode = allowsExitStrictMode
+        self.shouldLogWater = shouldLogWater
+        self.countdownSeconds = countdownSeconds
+    }
+}
+
 /// 该检查点的策略：是否允许升级、合并优先级、是否参与门控。
 public struct CheckpointPolicy: Equatable, Sendable {
     /// 饮水 true；护眼/起身 false（P1-06 默认不升级）
@@ -42,17 +72,25 @@ public struct CheckpointPolicy: Equatable, Sendable {
     public var requiresShortfallGate: Bool
     /// nil = 不限
     public var maxPerDay: Int?
+    /// v2：是否允许作为 A 级全屏强弹窗（默认 false，由任务按设置开启）
+    public var strongPopup: Bool
+    /// v2：全屏遮罩的参数化文案与行为
+    public var fullScreenCopy: FullScreenCopy?
 
     public init(allowsEscalation: Bool,
                 mergePriority: Int,
                 mergeWindowSeconds: Int,
                 requiresShortfallGate: Bool,
-                maxPerDay: Int?) {
+                maxPerDay: Int?,
+                strongPopup: Bool = false,
+                fullScreenCopy: FullScreenCopy? = nil) {
         self.allowsEscalation = allowsEscalation
         self.mergePriority = mergePriority
         self.mergeWindowSeconds = mergeWindowSeconds
         self.requiresShortfallGate = requiresShortfallGate
         self.maxPerDay = maxPerDay
+        self.strongPopup = strongPopup
+        self.fullScreenCopy = fullScreenCopy
     }
 
     public static let water = CheckpointPolicy(allowsEscalation: true,
@@ -103,6 +141,15 @@ public protocol WellnessTask: AnyObject {
     /// 文案（解释性文案由任务自己负责）。
     func copy(for checkpoint: Checkpoint, context: TaskContext) -> NotificationCopy
 
+    /// 全屏遮罩强提醒的文案与行为参数（nil 时使用 reducer 的默认喝水文案）。
+    func fullScreenCopy(for checkpoint: Checkpoint, context: TaskContext) -> FullScreenCopy?
+
     /// 进度快照。
     func snapshot(context: TaskContext) -> TaskSnapshot?
+}
+
+public extension WellnessTask {
+    func fullScreenCopy(for checkpoint: Checkpoint, context: TaskContext) -> FullScreenCopy? {
+        nil
+    }
 }

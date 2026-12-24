@@ -157,6 +157,9 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
     private let nextReminderLabel = NSTextField(labelWithString: "")
     private let pauseRowStack = NSStackView()
     private var pauseRowState: Bool?
+    // 一键静默 / 专注模式
+    private let wellnessRowStack = NSStackView()
+    private var wellnessRowState: String?
     // 快捷记录
     private let quickAddSection = NSStackView()
     private var quickAddValues: [Int]?
@@ -296,6 +299,16 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         pauseRowStack.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
         pauseRowStack.heightAnchor.constraint(equalToConstant: 26).isActive = true
 
+        // 8.1) 一键静默 / 专注模式
+        wellnessRowStack.orientation = .horizontal
+        wellnessRowStack.alignment = .centerY
+        wellnessRowStack.distribution = .fillEqually
+        wellnessRowStack.spacing = 8
+        wellnessRowStack.translatesAutoresizingMaskIntoConstraints = false
+        rootStack.addArrangedSubview(wellnessRowStack)
+        wellnessRowStack.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        wellnessRowStack.heightAnchor.constraint(equalToConstant: 26).isActive = true
+
         // 5) 快捷记录按钮（随 settings 动态重建）
         quickAddSection.orientation = .vertical
         quickAddSection.alignment = .leading
@@ -430,9 +443,10 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         settingsButton.font = NSFont.systemFont(ofSize: 12)
         settingsButton.translatesAutoresizingMaskIntoConstraints = false
 
-        let exitButton = NSButton(title: "退出", target: NSApp, action: #selector(NSApp.terminate(_:)))
+        let exitButton = NSButton(title: "收起到后台", target: self, action: #selector(collapseToBackground))
         exitButton.bezelStyle = .inline
         exitButton.font = NSFont.systemFont(ofSize: 12)
+        exitButton.toolTip = "收起到后台常驻运行；右键菜单栏图标可「彻底退出」"
         exitButton.translatesAutoresizingMaskIntoConstraints = false
 
         let footerRow = makeHorizontalStack(spacing: 8)
@@ -675,6 +689,9 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         // 暂停控制行
         updatePauseRow(isPaused: snapshot.isPaused)
 
+        // 一键静默 / 专注控制行
+        updateWellnessRow()
+
         // 快捷记录按钮
         updateQuickAdd(values: model.settings.goal.quickAddMl)
 
@@ -706,6 +723,22 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
             pauseRowStack.addArrangedSubview(oneHour)
             pauseRowStack.addArrangedSubview(today)
         }
+    }
+
+    private func updateWellnessRow() {
+        let silenced = model.isSilenced
+        let focusing = model.isFocusSessionActive
+        let key = "\(silenced)-\(focusing)"
+        guard wellnessRowState != key else { return }
+        wellnessRowState = key
+        clearStack(wellnessRowStack)
+        if silenced {
+            wellnessRowStack.addArrangedSubview(makeActionButton(title: "恢复静默", action: #selector(resumeSilence)))
+        } else {
+            wellnessRowStack.addArrangedSubview(makeActionButton(title: "静默 2 小时", action: #selector(silenceTwoHours)))
+        }
+        let focusTitle = focusing ? "退出专注" : "专注中"
+        wellnessRowStack.addArrangedSubview(makeActionButton(title: focusTitle, action: #selector(toggleFocusSession)))
     }
 
     private func updateQuickAdd(values: [Int]) {
@@ -900,6 +933,22 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     @objc private func resumeReminders() {
         model.resume()
+    }
+
+    @objc private func collapseToBackground() {
+        model.collapseToBackground()
+    }
+
+    @objc private func silenceTwoHours() {
+        model.silenceAll(hours: 2)
+    }
+
+    @objc private func resumeSilence() {
+        model.resumeSilence()
+    }
+
+    @objc private func toggleFocusSession() {
+        model.setFocusSessionActive(!model.isFocusSessionActive)
     }
 
     @objc private func notificationBannerAction() {

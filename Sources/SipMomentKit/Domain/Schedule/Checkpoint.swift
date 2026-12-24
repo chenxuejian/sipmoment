@@ -11,6 +11,14 @@ public enum TaskIDs {
     public static let water: TaskID = "water"
     public static let eyeRest: TaskID = "eyeRest"
     public static let standUp: TaskID = "standUp"
+    public static let stretch: TaskID = "stretch"
+    public static let posture: TaskID = "posture"
+    public static let breathing: TaskID = "breathing"
+    public static let microBreak: TaskID = "microBreak"
+    public static let pomodoro: TaskID = "pomodoro"
+    public static let bedtime: TaskID = "bedtime"
+    public static let screenTime: TaskID = "screenTime"
+    public static let sunlight: TaskID = "sunlight"
     public static let system: TaskID = "system"
 }
 

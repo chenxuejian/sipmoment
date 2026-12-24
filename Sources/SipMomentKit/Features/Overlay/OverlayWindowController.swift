@@ -16,6 +16,7 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
 
     enum Action {
         case log(Int)
+        case complete
         case snooze(Int)
         case skip
         case exitStrictMode
@@ -121,7 +122,11 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
 
         let viewModel = BreakViewModel(request: request)
         viewModel.onConfirm = { [weak self] in
-            self?.onAction?(.log(request.confirmAmountMl))
+            if request.shouldLogWater {
+                self?.onAction?(.log(request.confirmAmountMl))
+            } else {
+                self?.onAction?(.complete)
+            }
         }
         viewModel.onSnooze = { [weak self] in
             self?.onAction?(.snooze(request.snoozeMinutes))

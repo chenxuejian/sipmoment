@@ -14,6 +14,55 @@ public enum ReminderStyle: String, Codable, Sendable, CaseIterable {
     }
 }
 
+// MARK: - 健康提醒分层（A 强弹窗 / B 引导弹窗 / C 温和提示）
+
+public enum ReminderTier: String, Codable, Sendable, CaseIterable {
+    case strong
+    case guided
+    case gentle
+
+    public var displayName: String {
+        switch self {
+        case .strong: return "强弹窗"
+        case .guided: return "引导弹窗"
+        case .gentle: return "温和提示"
+        }
+    }
+}
+
+/// 单类健康提醒的独立配置（11 类任务通用）。
+public struct TaskReminderConfig: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var intervalMinutes: Int
+    public var tier: ReminderTier
+    /// 是否参与全屏强弹窗（仅 tier == .strong 的任务有意义）
+    public var strongPopup: Bool
+
+    public init(enabled: Bool, intervalMinutes: Int, tier: ReminderTier, strongPopup: Bool) {
+        self.enabled = enabled
+        self.intervalMinutes = intervalMinutes
+        self.tier = tier
+        self.strongPopup = strongPopup
+    }
+
+    /// 默认只开启 A 级 3 类强弹窗（喝水 / 护眼 / 起身），其余默认关闭、可按需开启。
+    public static func defaults() -> [TaskID: TaskReminderConfig] {
+        [
+            TaskIDs.water: TaskReminderConfig(enabled: true, intervalMinutes: 60, tier: .strong, strongPopup: true),
+            TaskIDs.eyeRest: TaskReminderConfig(enabled: true, intervalMinutes: 20, tier: .strong, strongPopup: true),
+            TaskIDs.standUp: TaskReminderConfig(enabled: true, intervalMinutes: 60, tier: .strong, strongPopup: true),
+            TaskIDs.stretch: TaskReminderConfig(enabled: false, intervalMinutes: 90, tier: .guided, strongPopup: false),
+            TaskIDs.posture: TaskReminderConfig(enabled: false, intervalMinutes: 45, tier: .guided, strongPopup: false),
+            TaskIDs.breathing: TaskReminderConfig(enabled: false, intervalMinutes: 120, tier: .guided, strongPopup: false),
+            TaskIDs.microBreak: TaskReminderConfig(enabled: false, intervalMinutes: 90, tier: .guided, strongPopup: false),
+            TaskIDs.pomodoro: TaskReminderConfig(enabled: false, intervalMinutes: 25, tier: .gentle, strongPopup: false),
+            TaskIDs.bedtime: TaskReminderConfig(enabled: false, intervalMinutes: 180, tier: .gentle, strongPopup: false),
+            TaskIDs.screenTime: TaskReminderConfig(enabled: false, intervalMinutes: 120, tier: .gentle, strongPopup: false),
+            TaskIDs.sunlight: TaskReminderConfig(enabled: false, intervalMinutes: 180, tier: .gentle, strongPopup: false)
+        ]
+    }
+}
+
 public struct GoalSettings: Codable, Equatable, Sendable {
     public var dailyGoalMl: Int = 2000
     public var cupCapacityMl: Int = 1000
@@ -47,23 +96,87 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
     public var strictDailyCap: Int = 8
     /// 连续长按跳过 2 次后自动降级到期时刻
     public var strictModeDegradedUntil: Date? = nil
-    /// P1-06 护眼模块（默认关闭）
-    public var eyeRestEnabled: Bool = false
+    /// P1-06 护眼模块（v2 起默认开启，作为 A 级强弹窗之一）
+    public var eyeRestEnabled: Bool = true
     public var eyeRestIntervalMinutes: Int = 20
     public var eyeRestDurationSeconds: Int = 20
-    /// P1-06 起身模块（默认关闭）
-    public var standUpEnabled: Bool = false
+    /// P1-06 起身模块（v2 起默认开启，作为 A 级强弹窗之一）
+    public var standUpEnabled: Bool = true
     public var standUpIntervalMinutes: Int = 60
     public var standUpDurationSeconds: Int = 60
     /// 悬浮卡关闭后静默小时数（P1-03）
     public var floatingCardSuppressHours: Int = 24
 
+    // MARK: v2：健康提醒（A/B/C 分层 + 强弹窗限流 + 一键静默）
+
+    /// 全屏强弹窗总开关（默认开启，仅对 A 级任务生效）
+    public var strongPopupsEnabled: Bool = true
+    /// 两次全屏强弹窗之间的跨任务最小间隔（20–45 分钟）
+    public var strongPopupMinIntervalMinutes: Int = 30
+    /// 允许全屏强弹窗的任务（默认只开 2–3 类：喝水 / 起身 / 护眼）
+    public var strongPopupTaskIDs: [TaskID] = [TaskIDs.water, TaskIDs.standUp, TaskIDs.eyeRest]
+    /// 一键静默截止时刻（nil 或已过期表示未静默）
+    public var silenceAllUntil: Date? = nil
+    /// 会议 / 演示时自动抑制提醒
+    public var suppressDuringMeetings: Bool = true
+    /// 专注会话 / 专注类应用前台时自动抑制强弹窗
+    public var suppressDuringFocus: Bool = true
+    /// 11 类健康提醒的独立配置
+    public var taskConfigs: [TaskID: TaskReminderConfig] = TaskReminderConfig.defaults()
+
     public init() {}
+
+    // 向后兼容：旧版本设置 JSON 缺少 v2 字段时回落到默认值，避免整组设置被重置。
+    private enum CodingKeys: String, CodingKey {
+        case style, snoozeMinutes, snoozeLimit, mergeEnabled, soundEnabled, soundName
+        case floatingCardEnabled, preNoticeEnabled, escalationDelaySeconds, strictDailyCap
+        case strictModeDegradedUntil
+        case eyeRestEnabled, eyeRestIntervalMinutes, eyeRestDurationSeconds
+        case standUpEnabled, standUpIntervalMinutes, standUpDurationSeconds
+        case floatingCardSuppressHours
+        case strongPopupsEnabled, strongPopupMinIntervalMinutes, strongPopupTaskIDs
+        case silenceAllUntil, suppressDuringMeetings, suppressDuringFocus, taskConfigs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ReminderSettings()
+        style = try c.decodeIfPresent(ReminderStyle.self, forKey: .style) ?? d.style
+        snoozeMinutes = try c.decodeIfPresent(Int.self, forKey: .snoozeMinutes) ?? d.snoozeMinutes
+        snoozeLimit = try c.decodeIfPresent(Int.self, forKey: .snoozeLimit) ?? d.snoozeLimit
+        mergeEnabled = try c.decodeIfPresent(Bool.self, forKey: .mergeEnabled) ?? d.mergeEnabled
+        soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? d.soundEnabled
+        soundName = try c.decodeIfPresent(String.self, forKey: .soundName) ?? d.soundName
+        floatingCardEnabled = try c.decodeIfPresent(Bool.self, forKey: .floatingCardEnabled) ?? d.floatingCardEnabled
+        preNoticeEnabled = try c.decodeIfPresent(Bool.self, forKey: .preNoticeEnabled) ?? d.preNoticeEnabled
+        escalationDelaySeconds = try c.decodeIfPresent(Int.self, forKey: .escalationDelaySeconds) ?? d.escalationDelaySeconds
+        strictDailyCap = try c.decodeIfPresent(Int.self, forKey: .strictDailyCap) ?? d.strictDailyCap
+        strictModeDegradedUntil = try c.decodeIfPresent(Date.self, forKey: .strictModeDegradedUntil)
+        eyeRestEnabled = try c.decodeIfPresent(Bool.self, forKey: .eyeRestEnabled) ?? d.eyeRestEnabled
+        eyeRestIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .eyeRestIntervalMinutes) ?? d.eyeRestIntervalMinutes
+        eyeRestDurationSeconds = try c.decodeIfPresent(Int.self, forKey: .eyeRestDurationSeconds) ?? d.eyeRestDurationSeconds
+        standUpEnabled = try c.decodeIfPresent(Bool.self, forKey: .standUpEnabled) ?? d.standUpEnabled
+        standUpIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .standUpIntervalMinutes) ?? d.standUpIntervalMinutes
+        standUpDurationSeconds = try c.decodeIfPresent(Int.self, forKey: .standUpDurationSeconds) ?? d.standUpDurationSeconds
+        floatingCardSuppressHours = try c.decodeIfPresent(Int.self, forKey: .floatingCardSuppressHours) ?? d.floatingCardSuppressHours
+        strongPopupsEnabled = try c.decodeIfPresent(Bool.self, forKey: .strongPopupsEnabled) ?? d.strongPopupsEnabled
+        strongPopupMinIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .strongPopupMinIntervalMinutes) ?? d.strongPopupMinIntervalMinutes
+        strongPopupTaskIDs = try c.decodeIfPresent([TaskID].self, forKey: .strongPopupTaskIDs) ?? d.strongPopupTaskIDs
+        silenceAllUntil = try c.decodeIfPresent(Date.self, forKey: .silenceAllUntil)
+        suppressDuringMeetings = try c.decodeIfPresent(Bool.self, forKey: .suppressDuringMeetings) ?? d.suppressDuringMeetings
+        suppressDuringFocus = try c.decodeIfPresent(Bool.self, forKey: .suppressDuringFocus) ?? d.suppressDuringFocus
+        let decodedConfigs = try c.decodeIfPresent([TaskID: TaskReminderConfig].self, forKey: .taskConfigs) ?? [:]
+        var merged = TaskReminderConfig.defaults()
+        for (key, value) in decodedConfigs { merged[key] = value }
+        taskConfigs = merged
+    }
 }
 
 public struct QuietSettings: Codable, Equatable, Sendable {
     public var idleThresholdMinutes: Int = 15
     public var meetingWhitelist: [String] = QuietSettings.fallbackWhitelist
+    /// 专注类应用白名单：这些应用在前台时自动抑制强弹窗（配合 suppressDuringFocus）
+    public var focusAppWhitelist: [String] = QuietSettings.fallbackFocusWhitelist
 
     /// 资源文件读不到时的兜底常量（与 Resources/meeting_whitelist.json 一致）。
     /// 诚实说明：这些 Bundle ID 未经目标机实测，用户可在设置页用「从当前前台应用添加」校正。
@@ -75,11 +188,34 @@ public struct QuietSettings: Codable, Equatable, Sendable {
         "com.bytedance.lark"
     ]
 
+    /// 常见专注 / 深度工作类应用（IDE、编辑器、写作工具）。
+    public static let fallbackFocusWhitelist: [String] = [
+        "com.apple.dt.Xcode",
+        "com.microsoft.VSCode",
+        "com.jetbrains.intellij",
+        "com.jetbrains.WebStorm",
+        "com.apple.Terminal",
+        "com.sublimetext.4",
+        "md.obsidian"
+    ]
+
     public init() {}
 
     public init(idleThresholdMinutes: Int, meetingWhitelist: [String]) {
         self.idleThresholdMinutes = idleThresholdMinutes
         self.meetingWhitelist = meetingWhitelist
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case idleThresholdMinutes, meetingWhitelist, focusAppWhitelist
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = QuietSettings()
+        idleThresholdMinutes = try c.decodeIfPresent(Int.self, forKey: .idleThresholdMinutes) ?? d.idleThresholdMinutes
+        meetingWhitelist = try c.decodeIfPresent([String].self, forKey: .meetingWhitelist) ?? d.meetingWhitelist
+        focusAppWhitelist = try c.decodeIfPresent([String].self, forKey: .focusAppWhitelist) ?? d.focusAppWhitelist
     }
 }
 
@@ -103,11 +239,13 @@ public struct PauseSettings: Codable, Equatable, Sendable {
 
 public enum PauseScope: String, Codable, Sendable, CaseIterable {
     case oneHour
+    case twoHours
     case today
 
     public var displayName: String {
         switch self {
         case .oneHour: return "暂停 1 小时"
+        case .twoHours: return "暂停 2 小时"
         case .today: return "暂停今天"
         }
     }
@@ -117,6 +255,8 @@ public enum PauseScope: String, Codable, Sendable, CaseIterable {
         switch self {
         case .oneHour:
             return now.addingTimeInterval(3600)
+        case .twoHours:
+            return now.addingTimeInterval(7200)
         case .today:
             let day = LocalDate(date: now, calendar: calendar)
             let endOfWork = calendar.date(on: day, minuteOfDay: schedule.endMinute)
@@ -180,6 +320,8 @@ public enum SettingsField: String, Hashable, Sendable, CaseIterable {
     case strictDailyCap
     case eyeRestInterval
     case standUpInterval
+    case strongPopupMinInterval
+    case taskInterval
 
     public var displayName: String {
         switch self {
@@ -199,6 +341,8 @@ public enum SettingsField: String, Hashable, Sendable, CaseIterable {
         case .strictDailyCap: return "严格模式日上限"
         case .eyeRestInterval: return "护眼间隔"
         case .standUpInterval: return "起身间隔"
+        case .strongPopupMinInterval: return "强弹窗最小间隔"
+        case .taskInterval: return "提醒间隔"
         }
     }
 }
@@ -257,6 +401,12 @@ public enum SettingsValidator {
         }
         if !(5...180).contains(reminder.standUpIntervalMinutes) {
             errors[.standUpInterval] = "起身间隔必须在 5–180 分钟之间"
+        }
+        if !(20...45).contains(reminder.strongPopupMinIntervalMinutes) {
+            errors[.strongPopupMinInterval] = "强弹窗最小间隔必须在 20–45 分钟之间"
+        }
+        if let offending = reminder.taskConfigs.first(where: { !(5...240).contains($0.value.intervalMinutes) }) {
+            errors[.taskInterval] = "提醒间隔必须在 5–240 分钟之间（\(offending.key)）"
         }
 
         // 静默

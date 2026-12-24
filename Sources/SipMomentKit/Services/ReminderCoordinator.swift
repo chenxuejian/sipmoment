@@ -29,6 +29,10 @@ final class ReminderCoordinator {
     private(set) var strictEscalationsToday: Int = 0
     private(set) var consecutiveLongPressSkips: Int = 0
     private(set) var interruptionReason: MissReason?
+    /// v2：最近一次全屏强弹窗时间（跨任务最小间隔互斥）
+    private(set) var lastStrongPopupAt: Date?
+    /// v2：用户是否处于专注会话（FocusRule 用）
+    var isFocusSessionActive: Bool = false
 
     private let log = AppLog(category: "coordinator")
 
@@ -90,6 +94,12 @@ final class ReminderCoordinator {
         quiet.sleepState = snapshot.0
         quiet.frontmostBundleID = snapshot.1
         quiet.idleSeconds = snapshot.2
+        quiet.isFocusSessionActive = isFocusSessionActive
+
+        let goal = settings.goal.dailyGoalMl
+        let expected = ExpectedIntakeCalculator.expected(at: now, goalMl: goal,
+                                                         schedule: settings.schedule, calendar: calendar)
+        let shortfall = ExpectedIntakeCalculator.shortfall(expectedMl: expected, drankMl: drank)
 
         let baseContext = TaskContext(
             now: now,
@@ -97,8 +107,8 @@ final class ReminderCoordinator {
             settings: settings,
             calendar: calendar,
             drankMl: drank,
-            expectedMl: 0,
-            shortfallMl: 0,
+            expectedMl: expected,
+            shortfallMl: shortfall,
             isSnoozeResume: false
         )
 
@@ -133,7 +143,8 @@ final class ReminderCoordinator {
             strictEscalationsToday: strictEscalationsToday,
             consecutiveLongPressSkips: consecutiveLongPressSkips,
             interruptionReason: interruptionReason,
-            copyProvider: copyProvider
+            copyProvider: copyProvider,
+            lastStrongPopupAt: lastStrongPopupAt
         )
     }
 
@@ -214,10 +225,16 @@ final class ReminderCoordinator {
     func refreshCounters(for day: LocalDate) {
         strictEscalationsToday = (try? eventRepo.strictEscalationCount(on: day)) ?? 0
         consecutiveLongPressSkips = (try? eventRepo.consecutiveLongPressSkips(on: day)) ?? 0
+        let events = (try? eventRepo.events(on: day)) ?? []
+        lastStrongPopupAt = events
+            .filter { $0.kind == "escalated" }
+            .map(\.occurredAtUTC)
+            .max()
     }
 
     func noteStrictEscalation() {
         strictEscalationsToday += 1
+        lastStrongPopupAt = clock.now
     }
 
     func noteLongPressSkip() {
@@ -232,6 +249,7 @@ final class ReminderCoordinator {
         strictEscalationsToday = 0
         consecutiveLongPressSkips = 0
         interruptionReason = nil
+        lastStrongPopupAt = nil
     }
 
     // MARK: 诊断

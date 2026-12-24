@@ -50,6 +50,8 @@ final class MenuBarController: NSObject {
     private let statusItem: NSStatusItem
     private var popoverController: PopoverController?
     private var model: AppModel?
+    /// 右键「彻底退出」的唯一出口：由 AppContainer 接到 AppDelegate 的授权退出闭包。
+    var onQuitRequest: (() -> Void)?
 
     private var lastSnapshot: MenuBarSnapshot = .empty
     private var badgeCount: Int = 0
@@ -95,7 +97,7 @@ final class MenuBarController: NSObject {
         settings.target = self
         menu.addItem(settings)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出饮刻", action: #selector(quitFromMenu), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "彻底退出", action: #selector(quitFromMenu), keyEquivalent: "")
         quit.target = self
         menu.addItem(quit)
 
@@ -113,7 +115,11 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func quitFromMenu() {
-        NSApp.terminate(nil)
+        if let onQuitRequest = onQuitRequest {
+            onQuitRequest()
+        } else {
+            NSApp.terminate(nil)
+        }
     }
 
     // MARK: 渲染

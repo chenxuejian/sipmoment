@@ -39,19 +39,27 @@ enum WellnessTaskTests {
                 try expectEqual(cps, expected)
                 try expect(cps.allSatisfy { $0.taskID == TaskIDs.water }, "taskID 均应为 water")
             },
-            TestCase(name: "WaterTask policy == .water 且字段与常量一致") {
+            TestCase(name: "WaterTask policy 基础字段与 A 级强弹窗参数") {
                 let task = WaterTask()
                 let cp = CheckpointGenerator.checkpoints(
                     for: day, schedule: .default, interval: 60,
                     taskID: TaskIDs.water, calendar: cal)[0]
                 let policy = task.policy(for: cp, context: makeContext())
-                try expectEqual(policy, .water)
-                try expectEqual(policy, CheckpointPolicy.water)
                 try expect(policy.allowsEscalation, "饮水允许升级")
                 try expectEqual(policy.mergePriority, 100)
                 try expectEqual(policy.mergeWindowSeconds, 90)
                 try expect(policy.requiresShortfallGate, "饮水需要缺口门控")
                 try expectNil(policy.maxPerDay, "饮水不限次数")
+                try expect(policy.strongPopup, "默认开启 A 级强弹窗")
+                let copy = try expectNotNil(policy.fullScreenCopy, "强弹窗应带参数化文案")
+                try expectEqual(copy.headline, "喝口水，休息 10 秒")
+                try expect(copy.shouldLogWater, "喝水确认应记录水量")
+
+                var disabled = AppSettings.default
+                disabled.reminder.strongPopupsEnabled = false
+                let offPolicy = task.policy(for: cp, context: makeContext(settings: disabled))
+                try expectEqual(offPolicy, .water, "关闭强弹窗总开关后应退回基础策略")
+                try expectNil(offPolicy.fullScreenCopy)
             },
             TestCase(name: "WaterTask copy 与 WaterCopy.make 一致") {
                 let task = WaterTask()
@@ -103,12 +111,18 @@ enum WellnessTaskTests {
                 let down = try expectNotNil(task.snapshot(context: makeContext(settings: settings, drankMl: 1000)))
                 try expectEqual(down.detail, "33%", "1000/3000 应四舍五入为 33%")
             },
-            TestCase(name: "EyeRestTask 默认关闭时 checkpoints 为空") {
+            TestCase(name: "EyeRestTask 默认开启；关闭后 checkpoints 为空") {
                 let task = EyeRestTask()
                 try expectEqual(task.id, TaskIDs.eyeRest)
                 try expectEqual(task.displayName, "护眼")
-                let cps = task.checkpoints(for: day, schedule: .default, settings: .default, calendar: cal)
-                try expectEqual(cps.count, 0)
+                let defaults = task.checkpoints(for: day, schedule: .default, settings: .default, calendar: cal)
+                let expected = CheckpointGenerator.checkpoints(
+                    for: day, schedule: .default, interval: 20,
+                    taskID: TaskIDs.eyeRest, calendar: cal)
+                try expectEqual(defaults, expected, "v2 默认开启护眼提醒")
+                var off = AppSettings.default
+                off.reminder.eyeRestEnabled = false
+                try expectEqual(task.checkpoints(for: day, schedule: .default, settings: off, calendar: cal).count, 0)
             },
             TestCase(name: "EyeRestTask 开启后使用 eyeRestIntervalMinutes 且 taskID 正确") {
                 let task = EyeRestTask()
@@ -129,13 +143,15 @@ enum WellnessTaskTests {
                     for: day, schedule: .default, interval: 20,
                     taskID: TaskIDs.eyeRest, calendar: cal)[0]
                 let policy = task.policy(for: cp, context: makeContext())
-                try expectEqual(policy, .eyeRest)
-                try expectEqual(policy, CheckpointPolicy.eyeRest)
-                try expect(!policy.allowsEscalation, "护眼不允许升级")
+                try expect(!policy.allowsEscalation, "护眼不参与旧严格模式升级")
                 try expectEqual(policy.mergePriority, 40)
                 try expectEqual(policy.mergeWindowSeconds, 90)
                 try expect(!policy.requiresShortfallGate, "护眼不参与缺口门控")
                 try expectNil(policy.maxPerDay)
+                try expect(policy.strongPopup, "默认开启 A 级强弹窗")
+                let fs = try expectNotNil(policy.fullScreenCopy, "护眼强弹窗应带参数化文案")
+                try expect(!fs.shouldLogWater, "护眼确认不记录水量")
+                try expectEqual(fs.confirmButtonTitle, "已完成，继续工作")
 
                 var settings = AppSettings.default
                 settings.reminder.eyeRestDurationSeconds = 30
@@ -146,12 +162,18 @@ enum WellnessTaskTests {
 
                 try expectNil(task.snapshot(context: makeContext()), "护眼无快照")
             },
-            TestCase(name: "StandUpTask 默认关闭时 checkpoints 为空") {
+            TestCase(name: "StandUpTask 默认开启；关闭后 checkpoints 为空") {
                 let task = StandUpTask()
                 try expectEqual(task.id, TaskIDs.standUp)
                 try expectEqual(task.displayName, "起身")
-                let cps = task.checkpoints(for: day, schedule: .default, settings: .default, calendar: cal)
-                try expectEqual(cps.count, 0)
+                let defaults = task.checkpoints(for: day, schedule: .default, settings: .default, calendar: cal)
+                let expected = CheckpointGenerator.checkpoints(
+                    for: day, schedule: .default, interval: 60,
+                    taskID: TaskIDs.standUp, calendar: cal)
+                try expectEqual(defaults, expected, "v2 默认开启起身提醒")
+                var off = AppSettings.default
+                off.reminder.standUpEnabled = false
+                try expectEqual(task.checkpoints(for: day, schedule: .default, settings: off, calendar: cal).count, 0)
             },
             TestCase(name: "StandUpTask 开启后使用 standUpIntervalMinutes 且 taskID 正确") {
                 let task = StandUpTask()
@@ -172,13 +194,15 @@ enum WellnessTaskTests {
                     for: day, schedule: .default, interval: 60,
                     taskID: TaskIDs.standUp, calendar: cal)[0]
                 let policy = task.policy(for: cp, context: makeContext())
-                try expectEqual(policy, .standUp)
-                try expectEqual(policy, CheckpointPolicy.standUp)
-                try expect(!policy.allowsEscalation, "起身不允许升级")
+                try expect(!policy.allowsEscalation, "起身不参与旧严格模式升级")
                 try expectEqual(policy.mergePriority, 60)
                 try expectEqual(policy.mergeWindowSeconds, 90)
                 try expect(!policy.requiresShortfallGate, "起身不参与缺口门控")
                 try expectNil(policy.maxPerDay)
+                try expect(policy.strongPopup, "默认开启 A 级强弹窗")
+                let fs = try expectNotNil(policy.fullScreenCopy, "起身强弹窗应带参数化文案")
+                try expect(!fs.shouldLogWater, "起身确认不记录水量")
+                try expectEqual(fs.confirmButtonTitle, "已完成，继续工作")
 
                 let copy = task.copy(for: cp, context: makeContext())
                 try expectEqual(copy.title, "起来走两步")

@@ -322,7 +322,7 @@ final class FullScreenBreakView: NSView {
         unlockHintLabel.alignment = .center
 
         // 确认按钮
-        confirmButton.title = "我喝了 \(request.confirmAmountMl) ml"
+        confirmButton.title = request.confirmButtonTitle ?? "我喝了 \(request.confirmAmountMl) ml"
         confirmButton.bezelStyle = .rounded
         confirmButton.controlSize = .large
         confirmButton.font = NSFont.systemFont(ofSize: 15, weight: .medium)
@@ -330,7 +330,7 @@ final class FullScreenBreakView: NSView {
         confirmButton.action = #selector(confirmAction)
 
         // 稍后按钮
-        snoozeButton.title = "稍后 \(request.snoozeMinutes) 分钟"
+        snoozeButton.title = request.snoozeButtonTitle ?? "稍后 \(request.snoozeMinutes) 分钟"
         snoozeButton.bezelStyle = .rounded
         snoozeButton.controlSize = .large
         snoozeButton.font = NSFont.systemFont(ofSize: 15, weight: .medium)
@@ -342,6 +342,7 @@ final class FullScreenBreakView: NSView {
         longPressControl.onComplete = { [weak self] in
             self?.viewModel.onSkip?()
         }
+        longPressControl.isHidden = !request.allowsLongPressSkip
 
         // 退出严格模式
         exitButton.bezelStyle = .rounded
@@ -349,6 +350,7 @@ final class FullScreenBreakView: NSView {
         exitButton.target = self
         exitButton.action = #selector(exitStrictMode)
         exitButton.translatesAutoresizingMaskIntoConstraints = false
+        exitButton.isHidden = !request.allowsExitStrictMode
 
         let buttonRow = NSStackView(views: [confirmButton, snoozeButton])
         buttonRow.orientation = .horizontal

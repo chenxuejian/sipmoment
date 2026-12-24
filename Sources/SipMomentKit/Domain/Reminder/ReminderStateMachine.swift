@@ -35,6 +35,8 @@ public struct ReduceContext {
     public var interruptionReason: MissReason?
     /// 由 Coordinator 注入：按任务生成文案（保持 reducer 不依赖具体任务）
     public var copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?
+    /// v2：最近一次全屏强弹窗时间（用于跨任务最小间隔互斥）
+    public var lastStrongPopupAt: Date?
 
     public init(now: Date,
                 schedule: WorkSchedule,
@@ -48,7 +50,8 @@ public struct ReduceContext {
                 strictEscalationsToday: Int,
                 consecutiveLongPressSkips: Int,
                 interruptionReason: MissReason?,
-                copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?) {
+                copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?,
+                lastStrongPopupAt: Date? = nil) {
         self.now = now
         self.schedule = schedule
         self.settings = settings
@@ -62,6 +65,7 @@ public struct ReduceContext {
         self.consecutiveLongPressSkips = consecutiveLongPressSkips
         self.interruptionReason = interruptionReason
         self.copyProvider = copyProvider
+        self.lastStrongPopupAt = lastStrongPopupAt
     }
 }
 
@@ -165,10 +169,17 @@ public enum ReminderStateMachine {
                   let cp = checkpoint(id: id, ctx: ctx) else { break }
             let policy = self.policy(for: cp, ctx: ctx)
 
-            // 严格模式门控：关闭 / 已降级 / 该任务不允许升级 → 保持普通通知
-            guard ctx.settings.strictMode,
-                  !ctx.settings.isStrictDegraded(at: ctx.now),
-                  policy.allowsEscalation else { break }
+            // 全屏门控：已降级 / 既非 A 级强弹窗也非严格模式 / 该任务不允许升级 → 保持普通通知
+            let strongAllowed = policy.strongPopup && ctx.settings.reminder.strongPopupsEnabled
+            let legacyAllowed = ctx.settings.strictMode && policy.allowsEscalation
+            guard !ctx.settings.isStrictDegraded(at: ctx.now),
+                  strongAllowed || legacyAllowed else { break }
+
+            // A 级强弹窗跨任务最小间隔互斥（20–45 分钟）：避免多个任务连续轰炸
+            if strongAllowed, let last = ctx.lastStrongPopupAt {
+                let minutes = max(20, min(45, ctx.settings.reminder.strongPopupMinIntervalMinutes))
+                if ctx.now.timeIntervalSince(last) < TimeInterval(minutes * 60) { break }
+            }
 
             // 每日上限：达到后降级为普通通知（不记 Missed，因为它确实被通知了）
             if ctx.strictEscalationsToday >= ctx.settings.reminder.strictDailyCap {
@@ -196,7 +207,9 @@ public enum ReminderStateMachine {
             }
 
             let windowID = "win-\(id)-\(Int(ctx.now.timeIntervalSince1970))"
-            let unlockableAt = ctx.now.addingTimeInterval(ReminderConstants.strictUnlockDelaySeconds)
+            let copy = policy.fullScreenCopy
+            let countdown = max(0, copy?.countdownSeconds ?? Int(ReminderConstants.strictUnlockDelaySeconds))
+            let unlockableAt = ctx.now.addingTimeInterval(TimeInterval(countdown))
             s[id] = .escalated(windowID: windowID, shownAt: ctx.now, unlockableAt: unlockableAt)
 
             let goal = ctx.settings.goal.dailyGoalMl
@@ -205,17 +218,38 @@ public enum ReminderStateMachine {
             let shortfall = ExpectedIntakeCalculator.shortfall(expectedMl: expected, drankMl: ctx.drankMl)
             let percent = goal > 0 ? Int((Double(ctx.drankMl) / Double(goal) * 100).rounded()) : 0
 
-            fx.append(.presentFullScreen(FullScreenRequest(
-                windowID: windowID,
-                checkpointID: id,
-                taskID: cp.taskID,
-                headline: "喝口水，休息 10 秒",
-                detail: "还差 \(shortfall) ml · 今天 \(percent)%",
-                countdownSeconds: Int(ReminderConstants.strictUnlockDelaySeconds),
-                unlockableAt: unlockableAt,
-                confirmAmountMl: ReminderConstants.quickActionAmountMl,
-                snoozeMinutes: ReminderConstants.notificationSnoozeMinutes
-            )))
+            let request: FullScreenRequest
+            if let copy = copy {
+                request = FullScreenRequest(
+                    windowID: windowID,
+                    checkpointID: id,
+                    taskID: cp.taskID,
+                    headline: copy.headline,
+                    detail: copy.detail,
+                    countdownSeconds: countdown,
+                    unlockableAt: unlockableAt,
+                    confirmAmountMl: ReminderConstants.quickActionAmountMl,
+                    snoozeMinutes: ReminderConstants.notificationSnoozeMinutes,
+                    confirmButtonTitle: copy.confirmButtonTitle,
+                    snoozeButtonTitle: copy.snoozeButtonTitle,
+                    allowsLongPressSkip: copy.allowsLongPressSkip,
+                    allowsExitStrictMode: copy.allowsExitStrictMode,
+                    shouldLogWater: copy.shouldLogWater
+                )
+            } else {
+                request = FullScreenRequest(
+                    windowID: windowID,
+                    checkpointID: id,
+                    taskID: cp.taskID,
+                    headline: "喝口水，休息 10 秒",
+                    detail: "还差 \(shortfall) ml · 今天 \(percent)%",
+                    countdownSeconds: countdown,
+                    unlockableAt: unlockableAt,
+                    confirmAmountMl: ReminderConstants.quickActionAmountMl,
+                    snoozeMinutes: ReminderConstants.notificationSnoozeMinutes
+                )
+            }
+            fx.append(.presentFullScreen(request))
             fx.append(.noteStrictEscalation)
             fx.append(.cancelWakeup(key: WakeupKey.window(id)))
             // 全屏也需要一个响应窗口（解锁后 10 分钟）
@@ -600,8 +634,14 @@ public enum ReminderStateMachine {
             at: ctx.now.addingTimeInterval(TimeInterval(ReminderConstants.responseWindowMinutes * 60)),
             key: WakeupKey.window(cp.id)
         ))
-        if policy.allowsEscalation,
-           ctx.settings.strictMode,
+        let wantsStrongPopup = policy.strongPopup && ctx.settings.reminder.strongPopupsEnabled
+        let wantsLegacyEscalation = ctx.settings.strictMode && policy.allowsEscalation
+        var strongThrottled = false
+        if wantsStrongPopup, let last = ctx.lastStrongPopupAt {
+            let minutes = max(20, min(45, ctx.settings.reminder.strongPopupMinIntervalMinutes))
+            strongThrottled = ctx.now.timeIntervalSince(last) < TimeInterval(minutes * 60)
+        }
+        if (wantsStrongPopup && !strongThrottled) || wantsLegacyEscalation,
            !ctx.settings.isStrictDegraded(at: ctx.now) {
             fx.append(.scheduleWakeup(
                 at: ctx.now.addingTimeInterval(TimeInterval(max(0, ctx.settings.reminder.escalationDelaySeconds))),

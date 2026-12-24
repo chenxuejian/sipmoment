@@ -11,6 +11,7 @@ private enum ControlKey: Hashable {
     case eyeRestDuration
     case standUpDuration
     case floatingCardSuppressHours
+    case taskInterval(TaskID)
 }
 
 private enum ToggleKind: Hashable {
@@ -22,6 +23,11 @@ private enum ToggleKind: Hashable {
     case preNoticeEnabled
     case eyeRestEnabled
     case standUpEnabled
+    case strongPopupsEnabled
+    case suppressDuringMeetings
+    case suppressDuringFocus
+    case taskEnabled(TaskID)
+    case taskStrongPopup(TaskID)
 }
 
 private enum PopupKind: Hashable {
@@ -121,6 +127,7 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             ("节奏", buildScheduleTab()),
             ("目标", buildGoalTab()),
             ("提醒", buildReminderTab()),
+            ("健康提醒", buildWellnessTab()),
             ("数据", buildDataTab()),
             ("通用", buildGeneralTab()),
         ]
@@ -539,6 +546,79 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         return makeScrollTab(stack)
     }
 
+    // MARK: - Tab：健康提醒（11 类 + 强弹窗规则）
+
+    private static let wellnessTaskOrder: [(TaskID, String)] = [
+        (TaskIDs.water, "喝水 / 补水"),
+        (TaskIDs.eyeRest, "护眼远眺"),
+        (TaskIDs.standUp, "久坐起身活动"),
+        (TaskIDs.stretch, "拉伸与微运动"),
+        (TaskIDs.posture, "颈肩姿势 / 人体工学"),
+        (TaskIDs.breathing, "呼吸放松 / 减压"),
+        (TaskIDs.microBreak, "通用微休息 / 长休息"),
+        (TaskIDs.pomodoro, "专注与番茄钟"),
+        (TaskIDs.bedtime, "下班 / 作息 / 睡前护眼"),
+        (TaskIDs.screenTime, "屏幕使用时间 / 数字健康"),
+        (TaskIDs.sunlight, "户外与自然光照"),
+    ]
+
+    private func buildWellnessTab() -> NSView {
+        let stack = makeStack(orientation: .vertical, spacing: 10, alignment: .leading)
+
+        stack.addArrangedSubview(sectionHeader("全屏强弹窗（A 级）"))
+        stack.addArrangedSubview(formRow(
+            "",
+            control: makeCheckbox(title: "启用全屏强弹窗（默认只开喝水 / 起身 / 护眼）", kind: .strongPopupsEnabled)
+        ))
+        stack.addArrangedSubview(formRow(
+            "强弹窗最小间隔（分钟，20–45）",
+            control: makeTextField(key: .settings(.strongPopupMinInterval), width: 110),
+            key: .settings(.strongPopupMinInterval)
+        ))
+        stack.addArrangedSubview(formRow(
+            "",
+            control: makeCheckbox(title: "会议 / 演示时自动抑制", kind: .suppressDuringMeetings)
+        ))
+        stack.addArrangedSubview(formRow(
+            "",
+            control: makeCheckbox(title: "专注时自动抑制（专注会话 / IDE 前台）", kind: .suppressDuringFocus)
+        ))
+
+        let silenceButton = NSButton(title: "静默 2 小时", target: self, action: #selector(silenceTwoHoursFromSettings))
+        silenceButton.bezelStyle = .rounded
+        let resumeButton = NSButton(title: "恢复静默", target: self, action: #selector(resumeSilenceFromSettings))
+        resumeButton.bezelStyle = .rounded
+        let silenceRow = makeStack(orientation: .horizontal, spacing: 10, alignment: .centerY)
+        silenceRow.addArrangedSubview(silenceButton)
+        silenceRow.addArrangedSubview(resumeButton)
+        stack.addArrangedSubview(formRow("一键静默", control: silenceRow))
+        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
+
+        stack.addArrangedSubview(sectionHeader("提醒类型（11 类，可独立开关与设置间隔）"))
+        let defaults = TaskReminderConfig.defaults()
+        for (taskID, name) in Self.wellnessTaskOrder {
+            let tier = defaults[taskID]?.tier ?? .gentle
+            let row = makeStack(orientation: .horizontal, spacing: 8, alignment: .centerY)
+
+            let nameLabel = textLabel("\(name)（\(tier.displayName)）", size: 12)
+            nameLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            row.addArrangedSubview(nameLabel)
+
+            row.addArrangedSubview(makeCheckbox(title: "启用", kind: .taskEnabled(taskID)))
+
+            let intervalField = makeTextField(key: .taskInterval(taskID), width: 56)
+            row.addArrangedSubview(intervalField)
+            row.addArrangedSubview(textLabel("分钟", size: 12, color: .secondaryLabelColor))
+
+            if tier == .strong {
+                row.addArrangedSubview(makeCheckbox(title: "全屏", kind: .taskStrongPopup(taskID)))
+            }
+            stack.addArrangedSubview(row)
+        }
+
+        return makeScrollTab(stack)
+    }
+
     // MARK: - Tab 4：数据
 
     private func buildDataTab() -> NSView {
@@ -704,6 +784,18 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         checkboxes[.eyeRestEnabled]?.state = draft.reminder.eyeRestEnabled ? .on : .off
         checkboxes[.standUpEnabled]?.state = draft.reminder.standUpEnabled ? .on : .off
 
+        // v2：健康提醒 Tab
+        textFields[.settings(.strongPopupMinInterval)]?.stringValue = String(draft.reminder.strongPopupMinIntervalMinutes)
+        for (taskID, _) in Self.wellnessTaskOrder {
+            let cfg = draft.reminder.taskConfigs[taskID]
+            textFields[.taskInterval(taskID)]?.stringValue = String(cfg?.intervalMinutes ?? 0)
+            checkboxes[.taskEnabled(taskID)]?.state = (cfg?.enabled ?? false) ? .on : .off
+            checkboxes[.taskStrongPopup(taskID)]?.state = draft.reminder.strongPopupTaskIDs.contains(taskID) ? .on : .off
+        }
+        checkboxes[.strongPopupsEnabled]?.state = draft.reminder.strongPopupsEnabled ? .on : .off
+        checkboxes[.suppressDuringMeetings]?.state = draft.reminder.suppressDuringMeetings ? .on : .off
+        checkboxes[.suppressDuringFocus]?.state = draft.reminder.suppressDuringFocus ? .on : .off
+
         // 下拉选择
         stylePopup?.selectItem(at: draft.reminder.style == .strict ? 1 : 0)
         soundPopup?.selectItem(at: soundNames.firstIndex(of: draft.reminder.soundName) ?? 0)
@@ -759,6 +851,11 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         // 解析失败优先展示（此时 draft 尚未更新）
         for (key, message) in parseErrors {
             errors[key] = message
+        }
+        if let taskIntervalError = errors[.settings(.taskInterval)] {
+            for (taskID, _) in Self.wellnessTaskOrder {
+                errors[.taskInterval(taskID)] = taskIntervalError
+            }
         }
 
         for (key, label) in errorLabels {
@@ -828,7 +925,15 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             parseInt(text, key: key) { draft.reminder.standUpDurationSeconds = $0 }
         case .floatingCardSuppressHours:
             parseInt(text, key: key) { draft.reminder.floatingCardSuppressHours = $0 }
-        case .settings(.idleThresholdMinutes):
+        case .settings(.strongPopupMinInterval):
+            parseInt(text, key: key) { draft.reminder.strongPopupMinIntervalMinutes = $0 }
+        case .taskInterval(let taskID):
+            parseInt(text, key: key) { value in
+                guard var config = draft.reminder.taskConfigs[taskID] else { return }
+                config.intervalMinutes = value
+                draft.reminder.taskConfigs[taskID] = config
+            }
+        case .settings(.idleThresholdMinutes), .settings(.taskInterval):
             break
         }
 
@@ -898,8 +1003,41 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
             draft.reminder.preNoticeEnabled = isOn
         case .eyeRestEnabled:
             draft.reminder.eyeRestEnabled = isOn
+            if var config = draft.reminder.taskConfigs[TaskIDs.eyeRest] {
+                config.enabled = isOn
+                draft.reminder.taskConfigs[TaskIDs.eyeRest] = config
+            }
         case .standUpEnabled:
             draft.reminder.standUpEnabled = isOn
+            if var config = draft.reminder.taskConfigs[TaskIDs.standUp] {
+                config.enabled = isOn
+                draft.reminder.taskConfigs[TaskIDs.standUp] = config
+            }
+        case .strongPopupsEnabled:
+            draft.reminder.strongPopupsEnabled = isOn
+        case .suppressDuringMeetings:
+            draft.reminder.suppressDuringMeetings = isOn
+        case .suppressDuringFocus:
+            draft.reminder.suppressDuringFocus = isOn
+        case .taskEnabled(let taskID):
+            if var config = draft.reminder.taskConfigs[taskID] {
+                config.enabled = isOn
+                draft.reminder.taskConfigs[taskID] = config
+            }
+            if taskID == TaskIDs.eyeRest { draft.reminder.eyeRestEnabled = isOn }
+            if taskID == TaskIDs.standUp { draft.reminder.standUpEnabled = isOn }
+        case .taskStrongPopup(let taskID):
+            if var config = draft.reminder.taskConfigs[taskID] {
+                config.strongPopup = isOn
+                draft.reminder.taskConfigs[taskID] = config
+            }
+            if isOn {
+                if !draft.reminder.strongPopupTaskIDs.contains(taskID) {
+                    draft.reminder.strongPopupTaskIDs.append(taskID)
+                }
+            } else {
+                draft.reminder.strongPopupTaskIDs.removeAll { $0 == taskID }
+            }
         }
 
         revalidate()
@@ -934,8 +1072,15 @@ final class SettingsView: NSViewController, NSTextFieldDelegate {
         saveMessageLabel?.textColor = NSColor.secondaryLabelColor
     }
 
-    @objc private func saveClicked() {
-        // 存在解析错误时 draft 仍是旧值，必须拦住，避免把旧值当新值保存
+    @objc private func silenceTwoHoursFromSettings() {
+        model.silenceAll(hours: 2)
+    }
+
+    @objc private func resumeSilenceFromSettings() {
+        model.resumeSilence()
+    }
+
+    @objc private func saveClicked() {        // 存在解析错误时 draft 仍是旧值，必须拦住，避免把旧值当新值保存
         guard parseErrors.isEmpty else {
             revalidate()
             saveMessageLabel?.stringValue = "未保存：请修正标红项"

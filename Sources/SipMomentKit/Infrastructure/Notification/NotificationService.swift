@@ -154,6 +154,25 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
     }
 
+    /// 非提醒类的轻量告知（例如「已收起到后台」），不进入提醒状态机。
+    /// 未授权 / 裸可执行文件环境下静默返回，不崩溃。
+    func postInformational(title: String, body: String) {
+        guard isSupported, authorization.canDeliver else {
+            log.event("informationalSkipped", state: authorization.rawValue)
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = nil
+        let request = UNNotificationRequest(identifier: "info-\(UUID().uuidString)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if error != nil {
+                AppLog(category: "notification").fault("informationalAddFailed")
+            }
+        }
+    }
+
     func removeAllDelivered() {
         guard isSupported else { return }
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()

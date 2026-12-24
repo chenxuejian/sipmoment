@@ -25,6 +25,8 @@ public struct QuietContext: Equatable, Sendable {
     public var checkpointMinute: Int?
     /// 正在评估的检查点所属任务（达标静默只对饮水生效）
     public var taskID: TaskID
+    /// v2：用户是否处于专注会话中（专注规则用）
+    public var isFocusSessionActive: Bool
 
     public init(
         now: Date = Date(timeIntervalSince1970: 0),
@@ -37,7 +39,8 @@ public struct QuietContext: Equatable, Sendable {
         frontmostBundleID: String? = nil,
         idleSeconds: Double = 0,
         checkpointMinute: Int? = nil,
-        taskID: TaskID = TaskIDs.water
+        taskID: TaskID = TaskIDs.water,
+        isFocusSessionActive: Bool = false
     ) {
         self.now = now
         self.schedule = schedule
@@ -50,6 +53,7 @@ public struct QuietContext: Equatable, Sendable {
         self.idleSeconds = idleSeconds
         self.checkpointMinute = checkpointMinute
         self.taskID = taskID
+        self.isFocusSessionActive = isFocusSessionActive
     }
 }
 
@@ -88,7 +92,21 @@ public struct QuietPolicy {
     }
 }
 
-// MARK: - 六条内置规则（按 PRD 7.4(7) 的优先级）
+// MARK: - 内置规则（按 PRD 7.4(7) 的优先级 + v2 一键静默 / 专注抑制）
+
+/// 0. 一键静默（全局）→ 全部静默，直到用户恢复或到期
+public struct SilenceAllRule: QuietRule {
+    public let id = "silenceAll"
+    public let priority = 0
+    public init() {}
+
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
+        if let until = context.settings.reminder.silenceAllUntil, until > context.now {
+            return .suppress(.manualPause)
+        }
+        return .allow
+    }
+}
 
 /// 1. 用户手动暂停 → 全部静默
 public struct ManualPauseRule: QuietRule {
@@ -126,6 +144,7 @@ public struct MeetingWhitelistRule: QuietRule {
     public init() {}
 
     public func evaluate(_ context: QuietContext) -> QuietVerdict {
+        guard context.settings.reminder.suppressDuringMeetings else { return .allow }
         guard let bundleID = context.frontmostBundleID, !bundleID.isEmpty else { return .allow }
         if context.settings.quiet.meetingWhitelist.contains(bundleID) {
             return .suppress(.meetingWhitelist)
@@ -175,6 +194,25 @@ public struct GoalReachedRule: QuietRule {
         let goal = context.settings.goal.dailyGoalMl
         if goal > 0 && context.drankMl >= goal {
             return .suppress(.goalReached)
+        }
+        return .allow
+    }
+}
+
+/// 7. 专注 / 深度工作 → 静默（用户开启专注会话，或前台为专注类应用）
+public struct FocusRule: QuietRule {
+    public let id = "focus"
+    public let priority = 7
+    public init() {}
+
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
+        guard context.settings.reminder.suppressDuringFocus else { return .allow }
+        if context.isFocusSessionActive {
+            return .suppress(.meetingWhitelist)
+        }
+        if let bundleID = context.frontmostBundleID, !bundleID.isEmpty,
+           context.settings.quiet.focusAppWhitelist.contains(bundleID) {
+            return .suppress(.meetingWhitelist)
         }
         return .allow
     }

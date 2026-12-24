@@ -48,6 +48,8 @@ final class AppContainer {
     var model: AppModel!
     private(set) var settingsWindowController: SettingsWindowController?
     private(set) var onboardingController: OnboardingWindowController?
+    /// 由 AppDelegate 注入：真正退出程序（只有右键「彻底退出」/ 致命错误才调用）
+    var onRequestTermination: (() -> Void)?
 
     private var badgeCount = 0
     private var busTask: Task<Void, Never>?
@@ -76,11 +78,19 @@ final class AppContainer {
         let bus = EventBus()
         let stateStore = ReminderStateStore(day: LocalDate(date: clock.now, calendar: calendar))
 
-        // 3) 注册任务（新增护眼 / 起身 / 自定义任务只改这里）
+        // 3) 注册任务（A 级 3 类 + B/C 级 8 类，共 11 类健康提醒）
         let tasks: [any WellnessTask] = [
             WaterTask(),
             EyeRestTask(),
-            StandUpTask()
+            StandUpTask(),
+            StretchTask(),
+            PostureTask(),
+            BreathingTask(),
+            MicroBreakTask(),
+            PomodoroTask(),
+            BedtimeTask(),
+            ScreenTimeTask(),
+            SunlightTask()
         ]
 
         // 4) 系统能力
@@ -92,14 +102,16 @@ final class AppContainer {
         let overlayController = OverlayWindowController()
         let menuBarController = MenuBarController()
 
-        // 5) 注册静默规则（按 priority 排序，对齐 PRD 7.4(7)）
+        // 5) 注册静默规则（按 priority 排序，对齐 PRD 7.4(7)；v2 增加一键静默 / 专注抑制）
         let quietRules: [any QuietRule] = [
+            SilenceAllRule(),
             ManualPauseRule(),
             SleepLockRule(),
             MeetingWhitelistRule(),
             IdleRule(),
             LunchRule(),
-            GoalReachedRule()
+            GoalReachedRule(),
+            FocusRule()
         ]
 
         // 6) 注册通道
@@ -376,6 +388,9 @@ final class AppContainer {
         }
 
         menuBarController.attach(model: model)
+        menuBarController.onQuitRequest = { [weak self] in
+            self?.onRequestTermination?()
+        }
     }
 
     private func wireNotificationActions() {
@@ -400,6 +415,8 @@ final class AppContainer {
             switch action {
             case .log(let amount):
                 self.model.log(amountMl: amount, source: .overlay)
+            case .complete:
+                self.model.completeActive()
             case .snooze(let minutes):
                 self.model.snoozeActive(minutes: minutes)
             case .skip:
@@ -456,6 +473,24 @@ final class AppContainer {
     func wakeUpRefresh() {
         engine.reconcileWakeups()
         refreshUI()
+    }
+
+    // MARK: 后台常驻
+
+    /// ⌘Q / 关窗 / 点击「收起到后台」：隐藏窗口，继续常驻菜单栏按时提醒。
+    /// 不 dismiss 全屏遮罩（全屏是提醒本身，倒计时/确认后自然关闭）。
+    @MainActor
+    func collapseToBackground() {
+        settingsWindowController?.close()
+        onboardingController?.close()
+        menuBarController.closePopover()
+        NSApp.hide(nil)
+        notificationService.postInformational(
+            title: "饮刻已收起到后台",
+            body: "仍在后台常驻并按时提醒。右键菜单栏图标 →「彻底退出」可退出程序。"
+        )
+        model.showToast("已收起到后台，右键菜单栏图标可彻底退出")
+        log.event("collapsedToBackground")
     }
 
     // MARK: 设置副作用
@@ -550,6 +585,8 @@ public enum SipMomentBootstrap {
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var container: AppContainer?
+    /// 只有右键「彻底退出」或致命启动失败才置 true；普通 ⌘Q / 关窗仅收起到后台。
+    private var allowTermination = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
@@ -562,15 +599,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let container = try AppContainer()
             self.container = container
+            container.onRequestTermination = { [weak self] in
+                self?.allowTermination = true
+                NSApp.terminate(nil)
+            }
             container.bootstrap()
         } catch {
             presentFatal(error)
         }
     }
 
-    /// ⌘Q 永远可用（PRD 7.4(8) 伦理红线）。
+    /// ⌘Q 默认收起到后台常驻；只有菜单栏右键「彻底退出」授权后才真正退出。
+    /// 伦理红线：⌘Q 始终有响应（收起到后台，不困住用户），全屏遮罩期间同样可用。
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        .terminateNow
+        if allowTermination { return .terminateNow }
+        Task { @MainActor [weak self] in
+            self?.container?.collapseToBackground()
+        }
+        return .terminateCancel
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -594,6 +640,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = .critical
         alert.addButton(withTitle: "退出")
         alert.runModal()
+        allowTermination = true
         NSApp.terminate(nil)
     }
 }
