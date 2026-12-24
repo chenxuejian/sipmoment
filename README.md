@@ -1,6 +1,10 @@
 # SipMoment 饮刻
 
-一款 macOS 菜单栏饮水提醒应用。零网络、零账号、零遥测——所有数据只存在本地。
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+![Platform: macOS 13+](https://img.shields.io/badge/Platform-macOS%2013%2B-black.svg)
+![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-orange.svg)
+
+一款开源（MIT）的 macOS 菜单栏饮水与健康提醒应用。零网络、零账号、零遥测——所有数据只存在本地。欢迎 Star ⭐ 与 Issue。
 
 ## 功能
 
@@ -299,10 +303,12 @@ swift build --disable-sandbox
 
 如果饮刻对你有帮助，欢迎自愿扫码请作者喝杯咖啡（完全自愿，不影响任何功能）。应用内也有低调的入口：主面板底部「打赏」小字、菜单栏右键菜单「支持作者…」或设置页「通用 → 支持作者」，收款码随应用打包在本地展示，**不发起任何网络请求**。
 
-| 微信支付 | 支付宝 |
-| :---: | :---: |
-| ![微信收款码](docs/donate/wechat.jpg) | ![支付宝收款码](docs/donate/alipay.jpg) |
+<p align="center">
+  <img src="docs/donate/wechat.jpg" width="240" alt="微信收款码" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/donate/alipay.jpg" width="240" alt="支付宝收款码" />
+</p>
 
 ## 许可
 
-MIT License
+[MIT License](LICENSE) · Copyright (c) 2026 chenxuejian

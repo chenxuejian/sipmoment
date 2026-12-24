@@ -658,8 +658,8 @@
 用户提供微信、支付宝收款码，要求在 App 与 GitHub README 中加入打赏功能，且**不放在显眼位置**；同时保持项目「零网络」承诺。
 
 ### 设计
-- **纯本地展示，零支付 SDK、零联网**：收款码压缩至宽 720px JPG（`wechat.jpg` / `alipay.jpg`，各约 78–102KB）随包分发到 `Resources/donate/`；`scripts/build-app.sh` 将其复制到 `Contents/Resources/donate/`，`DonateWindowController` 用 `Bundle.main.resourceURL` 加载（开发调试回退源码目录 `Resources/donate`），不触发 `assert-no-network.sh` 任何告警。
-- **窗口规格**：`DonateWindowController`（560×520 固定尺寸，标题「支持饮刻」，Esc 关闭）；标题 + 副标题（「完全自愿，不影响任何功能」）+ 两张并排收款码卡片（`surfaceCard` + `Radius.md` + `separatorStrong` 描边，图片框 220×310 等比缩放）+ 底部浅灰说明「收款码为本地图片 · 零网络请求」；内容垂直居中，无多余留白。
+- **纯本地展示，零支付 SDK、零联网**：收款码经系统二维码识别器定位矩阵边界后裁剪为 760×760 正方形 JPG（`wechat.jpg` / `alipay.jpg`），去除昵称文字与外框蓝边（保留二维码内嵌容错图，经 `CICodeDetector` 验证裁剪前后 payload 完全一致、仍可扫码），各约 80KB随包分发到 `Resources/donate/`；`scripts/build-app.sh` 将其复制到 `Contents/Resources/donate/`，`DonateWindowController` 用 `Bundle.main.resourceURL` 加载（开发调试回退源码目录 `Resources/donate`），不触发 `assert-no-network.sh` 任何告警。
+- **窗口规格**：`DonateWindowController`（560×520 固定尺寸，标题「支持饮刻」，Esc 关闭）；标题 + 副标题（「完全自愿，不影响任何功能」）+ 两张并排收款码卡片（`surfaceCard` + `Radius.md` + `separatorStrong` 描边，图片框 228×228 等比缩放（收款码已裁剪为 760×760 正方形矩阵图））+ 底部浅灰说明「收款码为本地图片 · 零网络请求」；内容垂直居中，无多余留白。
 - **三处低调入口**：
   1. 主面板底部页脚「打赏」（`caption` 字号、`textTertiary` 浅灰、ghost 样式，位于「设置」与「收起到后台」之间，不抢主操作）；
   2. 菜单栏右键菜单「支持作者…」（置于「设置…」与「彻底退出」之间）；

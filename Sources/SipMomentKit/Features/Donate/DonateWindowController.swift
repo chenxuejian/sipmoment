@@ -17,7 +17,7 @@ final class DonateWindowController: NSObject {
         }
         let content = makeContentView()
         let newWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 430),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -113,8 +113,8 @@ final class DonateWindowController: NSObject {
 
             imageView.topAnchor.constraint(equalTo: label.bottomAnchor, constant: SipTheme.Space.s2),
             imageView.centerXAnchor.constraint(equalTo: card.centerXAnchor),
-            imageView.widthAnchor.constraint(equalToConstant: 220),
-            imageView.heightAnchor.constraint(equalToConstant: 310),
+            imageView.widthAnchor.constraint(equalToConstant: 228),
+            imageView.heightAnchor.constraint(equalToConstant: 228),
             imageView.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -SipTheme.Space.s2),
         ])
         return card
