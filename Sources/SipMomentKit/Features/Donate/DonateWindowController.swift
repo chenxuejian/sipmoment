@@ -17,7 +17,7 @@ final class DonateWindowController: NSObject {
         }
         let content = makeContentView()
         let newWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 430),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 438),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -78,7 +78,7 @@ final class DonateWindowController: NSObject {
         cardsRow.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         wechatCard.widthAnchor.constraint(equalTo: cardsRow.widthAnchor, multiplier: 0.5, constant: -SipTheme.Space.s4 / 2).isActive = true
 
-        let footer = NSTextField(labelWithString: "收款码为本地图片 · 零网络请求")
+        let footer = NSTextField(labelWithString: "扫码后请以支付确认页显示的收款方信息为准 · 本地图片，零网络请求")
         footer.font = SipTheme.Font.caption
         footer.textColor = SipTheme.Color.textTertiary
         stack.addArrangedSubview(footer)
