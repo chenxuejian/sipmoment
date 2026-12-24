@@ -5,7 +5,7 @@
 ## 功能
 
 - **菜单栏进度环**：实时显示今日饮水进度与百分比
-- **Popover 面板**：进度环、已喝/目标/还差、下次提醒倒计时、快捷记录（+50/+100/+250/+500）、自定义输入、今日记录列表、暂停/恢复
+- **Popover 面板**：进度环、已喝/目标/还差、**各提醒事项实时倒计时**（每秒刷新，与检查点同源）、快捷记录（+50/+100/+250/+500）、自定义输入、今日记录列表、暂停/恢复
 - **智能提醒**：7 状态提醒机（planned → preNotice → notified → escalated → snoozed → completed/skipped/missed）
 - **进度门控**：缺口 < max(150 ml, 8% × 目标) 时不提醒
 - **午休静默**：午休期间不生成检查点，进度保持上午段累计
@@ -17,10 +17,50 @@
 - **一键静默与自动抑制**：支持静默 2 小时 / 恢复；会议白名单、专注会话 / 专注类应用前台、空闲、午休、睡眠锁屏、达标后自动抑制
 - **严格模式**（可选）：全屏提醒，10 秒倒计时解锁；长按 3 秒跳过；每日上限与连续跳过降级
 - **悬浮倒计时卡片**（可选）：倒计时自动关闭，不抢焦点
-- **设置窗口**：顶部「快速开始」3 套预设（标准办公 / 久坐防护 / 轻量提醒）一键配置；6 个 Tab（节奏/目标/提醒/健康提醒/数据/通用）全部改为预设下拉，无需手填；杯量自动按 85% 推算快捷记录值；高级选项默认折叠；实时校验、红字提示
+- **设置窗口**：顶部「快速开始」3 套预设（标准办公 / 久坐防护 / 轻量提醒）一键配置；6 个 Tab（节奏/目标/提醒/健康提醒/数据/通用）全部改为预设下拉，无需手填；杯量自动按 85% 推算快捷记录值；「高级选项」采用完整可点的折叠组件（`SipDisclosureView`），默认收起、展开完整铺满；实时校验、红字提示
 - **历史记录**：7/30 天切换、达标天数/平均达标率/总饮水统计、柱状图与每日列表
 - **数据导出/导入**：JSON / CSV 格式，按日期合并，幂等
 - **三步引导**：工作时段 → 目标与杯量（可按体重推荐）→ 提醒风格与通知权限
+
+## 界面预览
+
+以下截图来自真实运行中的 App（浅色模式，窗口级抓取）。
+
+### 主面板与提醒倒计时
+
+菜单栏点击图标即可展开主面板：饮水进度环、今日数字、各提醒事项的实时倒计时（饮水 / 护眼 / 起身等按 A/B/C 层级着色，每秒同步刷新）、暂停与静默、快捷记录与今日记录。
+
+![饮刻主面板与提醒倒计时](docs/screenshots/popover.png)
+
+### 设置 · 快速开始预设
+
+顶部三套预设一键套用整套配置，其余选项全部为下拉选择，无需手动输入；「高级选项」默认折叠，界面简洁直观。
+
+![设置窗口与快速开始预设](docs/screenshots/settings-quick-start.png)
+
+### 设置 · 11 类健康提醒
+
+A 级全屏强弹窗、B 级引导弹窗、C 级温和提示分层展示，每类可独立开关与设置间隔；支持一键静默、会议与专注自动抑制。
+
+![健康提醒分类设置](docs/screenshots/settings-wellness.png)
+
+### 全屏强弹窗
+
+居中卡片式布局：类别徽章 → 52pt 大标题 → 说明 → 96pt 倒计时与解锁进度条 → 主次按钮 → 长按跳过，强制感强但层级清晰、美观大气。
+
+![全屏强弹窗](docs/screenshots/fullscreen-overlay.png)
+
+### 悬浮提醒卡
+
+轻量模式下的桌面悬浮卡：标题、缺口、一键记录与稍后，带自动关闭倒计时，不抢焦点。
+
+![悬浮提醒卡](docs/screenshots/floating-card.png)
+
+### 三步引导
+
+首次启动时引导设置工作时段、目标与杯量、提醒风格，也可一键跳过使用默认值。
+
+![初次设置引导](docs/screenshots/onboarding.png)
 
 ## 构建
 
@@ -95,7 +135,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **319 个用例 / 27 个测试套件全部通过**：
+当前 **326 个用例 / 27 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -126,6 +166,7 @@ swift build --disable-sandbox
 | ChannelAvailability | 悬浮卡 / 全屏通道可用性与降级分支 | 13 |
 | HealthReminderV2 | 11 类提醒配置 / 强弹窗限流 / 静默与专注抑制 / 向后兼容 | 14 |
 | AppPaths | 标准数据目录 / 环境变量覆盖（UI 走查隔离） | 2 |
+| ReminderCountdown | 各提醒事项实时倒计时推导 / 终结检查点 / 时间格式化 | 7 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -150,6 +191,7 @@ SIPMOMENT_DEBUG_OPEN=floatingcard /Applications/SipMoment.app/Contents/MacOS/Sip
 SIPMOMENT_DEBUG_TAB=0..5        # 配合 settings 选中指定 Tab（0 节奏/1 目标/2 提醒/3 健康提醒/4 数据/5 通用）
 SIPMOMENT_DEBUG_APPEARANCE=dark # 强制深色外观验证 Design Tokens（不改系统设置）
 SIPMOMENT_DEBUG_SKIP_ONBOARDING=1  # 跳过首次引导
+SIPMOMENT_DEBUG_ADVANCED=1      # 默认展开设置页「高级选项」（走查用）
 SIPMOMENT_DATA_DIR=/tmp/xxx     # 覆盖数据目录，走查时隔离真实记录
 ```
 
@@ -171,6 +213,16 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 - **自动推算**：快捷饮水按钮数值按杯容量 85% 自动计算，无需手动输入。
 - **高级选项折叠**：`snoozeLimit`、`escalationDelaySeconds`、`strictDailyCap`、`floatingCardSuppressHours`、护眼/起身时长与提前预告收纳在默认收起的「高级选项」中。
 - **强弹窗大字阶梯与卡片层级**：`overlayDisplay` 96pt / `overlayTitle` 52pt bold / `overlayDetail` 22pt / `overlayButton` 20pt / `overlayHint` 19pt / `overlayLongPress` 17pt / `overlayBadge` 15pt；新增居中卡片容器（760pt 宽上限、28pt 圆角、近不透明 `overlayCardFill`）、按任务类型匹配的顶部类别徽章（图标 + 文案）、解锁进度条 `OverlayProgressBar`；按钮高度 56pt、长按条 360×60。悬浮卡沿用 `floating*` 阶梯。
+
+### 模块化与主页面倒计时（v2.4）
+
+- **「高级选项」折叠组件**：新增 `SipDisclosureView`（箭头 + 完整标题 + 内容区 + `isHidden` 单一事实源），替代系统 `.roundedDisclosure + .toggle`，修复在 `NSStackView` 中被压缩为「高...」及展开区裁切的问题；展开卡片铺满整行。
+- **模块化拆分**：
+  - `Settings/`：`SettingsDefinitions.swift`（类型、预设、按钮）、`SettingsTabBuilders.swift`（控件工厂与 6 个 Tab）、`SettingsView.swift`（状态、生命周期、订阅、校验、动作）、`SettingsWindowController.swift`（窗口控制器）
+  - `Overlay/`：`OverlayModels.swift`、`OverlayControls.swift`、`OverlayViews.swift`、`OverlayWindowController.swift`
+  - `Popover/`：`PopoverView.swift`、`ProgressRingView.swift`、`ReminderCountdownSection.swift`
+  - `Services/ReminderCountdownService.swift`：倒计时纯逻辑（供单测）
+- **主页面各提醒事项实时倒计时**：`AppModel` 以 1Hz 从 `stateStore.checkpoints` 重算各启用任务的下次触发时间（忽略已终结与过期检查点、剩余秒数向上取整），经 `countdownsPublisher` 推送到 `ReminderCountdownSection`；饮水记录、设置变更、检查点状态变化均同步刷新，每秒准确递减。
 
 ## 隐私
 
@@ -196,17 +248,17 @@ SipMoment/
 │   ├── UI/                     # Design Tokens（Theme.swift）+ 组件库（Components.swift）
 │   ├── Features/               # UI 层（纯 AppKit）
 │   │   ├── MenuBar/            # MenuBarController, ProgressRingRenderer
-│   │   ├── Popover/            # PopoverView
-│   │   ├── Settings/           # SettingsView
+│   │   ├── Popover/            # PopoverView, ProgressRingView, ReminderCountdownSection
+│   │   ├── Settings/           # SettingsView, SettingsDefinitions, SettingsTabBuilders, SettingsWindowController
 │   │   ├── History/            # HistoryView
 │   │   ├── Diagnostics/        # DiagnosticsView
 │   │   ├── Onboarding/         # OnboardingView
-│   │   └── Overlay/            # OverlayWindowController, OverlayViews
-│   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator 等
+│   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
+│   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 27 个套件（319 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 27 个套件（326 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json
-├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）
+├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh
 ├── Package.swift
 └── README.md

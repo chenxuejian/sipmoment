@@ -210,3 +210,123 @@ enum SipIcon {
         return view
     }
 }
+
+// MARK: - 折叠区（高级选项）
+
+/// 通用折叠组件：箭头 + 完整标题 + 内容区，点击标题行展开/收起。
+///
+/// 设计要点：
+/// - 不使用系统 `.roundedDisclosure`（在 NSStackView 中会被压缩成「高...」且内容易被裁切）；
+/// - 标题行是普通无边框按钮，抗压缩优先级为 required，保证标题完整显示；
+/// - 以 `contentView.isHidden` 为唯一事实源，避免 state 与展开状态不同步；
+/// - 箭头随展开状态切换（chevron.right / chevron.down），可访问性完整。
+@MainActor
+final class SipDisclosureView: NSView {
+
+    private let titleButton: NSButton
+    private let titleLabel: NSTextField
+    private let chevronView: NSImageView
+    private let contentView: NSView
+    private let onChange: ((Bool) -> Void)?
+
+    /// 当前是否展开（以 contentView.isHidden 为唯一事实源）。
+    var isExpanded: Bool {
+        get { !contentView.isHidden }
+        set { setExpanded(newValue) }
+    }
+
+    init(title: String, content: NSView, initiallyExpanded: Bool = false, onChange: ((Bool) -> Void)? = nil) {
+        self.contentView = content
+        self.onChange = onChange
+        self.titleButton = NSButton(title: "", target: nil, action: nil)
+        self.titleLabel = NSTextField(labelWithString: title)
+        self.chevronView = NSImageView()
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        titleButton.isBordered = false
+        titleButton.bezelStyle = .rounded
+        titleButton.target = self
+        titleButton.action = #selector(toggleAction)
+        titleButton.setAccessibilityLabel(title)
+        titleButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleButton.setContentHuggingPriority(.required, for: .horizontal)
+        titleButton.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = SipTheme.Font.bodyMedium
+        titleLabel.textColor = SipTheme.Color.brand
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        chevronView.contentTintColor = SipTheme.Color.brand
+        chevronView.setAccessibilityElement(false)
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+        chevronView.widthAnchor.constraint(equalToConstant: 14).isActive = true
+        chevronView.heightAnchor.constraint(equalToConstant: 14).isActive = true
+
+        let titleRow = NSStackView(views: [chevronView, titleLabel])
+        titleRow.orientation = .horizontal
+        titleRow.alignment = .centerY
+        titleRow.spacing = SipTheme.Space.s2
+        titleRow.translatesAutoresizingMaskIntoConstraints = false
+        titleButton.addSubview(titleRow)
+        NSLayoutConstraint.activate([
+            titleRow.leadingAnchor.constraint(equalTo: titleButton.leadingAnchor, constant: 2),
+            titleRow.trailingAnchor.constraint(equalTo: titleButton.trailingAnchor, constant: -2),
+            titleRow.topAnchor.constraint(equalTo: titleButton.topAnchor, constant: 4),
+            titleRow.bottomAnchor.constraint(equalTo: titleButton.bottomAnchor, constant: -4),
+        ])
+
+        contentView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.isHidden = !initiallyExpanded
+
+        let stack = NSStackView(views: [titleButton, contentView])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = SipTheme.Space.s2
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            // 内容区铺满整行宽度（对齐外层分组卡片）
+            contentView.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+        // disclosure 铺满外层 stack 宽度
+        setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        applyState()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func toggleAction() {
+        setExpanded(!isExpanded)
+    }
+
+    private func setExpanded(_ expanded: Bool) {
+        contentView.isHidden = !expanded
+        applyState()
+        onChange?(expanded)
+    }
+
+    private func applyState() {
+        let expanded = isExpanded
+        let symbol = expanded ? "chevron.down" : "chevron.right"
+        chevronView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        titleButton.setAccessibilityValue(expanded ? "已展开" : "已收起")
+        titleButton.toolTip = expanded ? "点击收起高级选项" : "点击展开高级选项"
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        chevronView.contentTintColor = SipTheme.Color.brand
+        titleLabel.textColor = SipTheme.Color.brand
+    }
+}

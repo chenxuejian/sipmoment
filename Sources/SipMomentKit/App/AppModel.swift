@@ -88,6 +88,12 @@ final class AppModel: ObservableObject {
         didSet { _toastSubject.send(toast) }
     }
 
+    private let _countdownsSubject = PassthroughSubject<[ReminderCountdown], Never>()
+    /// 各提醒事项的实时倒计时（每秒刷新，与检查点同源）。
+    var countdowns: [ReminderCountdown] = [] {
+        didSet { _countdownsSubject.send(countdowns) }
+    }
+
     private let _onboardingPresentedSubject = PassthroughSubject<Bool, Never>()
     var onboardingPresented: Bool = false {
         didSet { _onboardingPresentedSubject.send(onboardingPresented) }
@@ -119,6 +125,9 @@ final class AppModel: ObservableObject {
     var toastPublisher: AnyPublisher<String?, Never> {
         _toastSubject.eraseToAnyPublisher()
     }
+    var countdownsPublisher: AnyPublisher<[ReminderCountdown], Never> {
+        _countdownsSubject.eraseToAnyPublisher()
+    }
 
     /// 由 AppContainer 接线
     var onRefreshMenuBar: (() -> Void)?
@@ -127,6 +136,8 @@ final class AppModel: ObservableObject {
     var onShowHistory: (() -> Void)?
 
     private weak var container: AppContainer?
+    /// 各提醒事项倒计时刷新定时器（1Hz，仅在值变化时向 UI 发送）。
+    private var countdownTimer: Timer?
 
     init(container: AppContainer) {
         self.container = container
@@ -134,6 +145,48 @@ final class AppModel: ObservableObject {
         self.settings = container.settingsStore.settings
         self.notificationAuthorization = container.notificationService.authorization
         self.launchAtLoginStatus = container.launchAtLoginService.status
+        recomputeCountdowns()
+        startCountdownTimer()
+    }
+
+    deinit {
+        countdownTimer?.invalidate()
+    }
+
+    // MARK: - 各提醒事项实时倒计时
+
+    /// 固定展示顺序（与设置页「健康提醒」一致，喝水优先）。
+    private static let countdownTaskOrder: [TaskID] = [
+        TaskIDs.water, TaskIDs.eyeRest, TaskIDs.standUp, TaskIDs.stretch,
+        TaskIDs.posture, TaskIDs.breathing, TaskIDs.microBreak, TaskIDs.pomodoro,
+        TaskIDs.bedtime, TaskIDs.screenTime, TaskIDs.sunlight,
+    ]
+
+    private func startCountdownTimer() {
+        countdownTimer?.invalidate()
+        countdownTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.recomputeCountdowns() }
+        }
+    }
+
+    /// 从 stateStore 的真实检查点重新计算倒计时，仅在结果变化时发布。
+    func recomputeCountdowns() {
+        guard let container = container else { return }
+        let now = container.clock.now
+        let checkpoints = container.stateStore.checkpoints
+        let terminal = ReminderCountdownService.terminalIDs(from: container.stateStore.states)
+        var names: [TaskID: String] = [:]
+        for task in container.tasks { names[task.id] = task.displayName }
+        let next = ReminderCountdownService.countdowns(
+            now: now,
+            checkpoints: checkpoints,
+            terminalIDs: terminal,
+            taskOrder: Self.countdownTaskOrder,
+            displayNames: names
+        )
+        if next != countdowns {
+            countdowns = next
+        }
     }
 
     // MARK: - 刷新
@@ -147,6 +200,7 @@ final class AppModel: ObservableObject {
         launchAtLoginStatus = container.launchAtLoginService.status
         refreshHistory()
         refreshDiagnostics()
+        recomputeCountdowns()
         onRefreshMenuBar?()
     }
 

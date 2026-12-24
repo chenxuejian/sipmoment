@@ -11,6 +11,9 @@ final class PopoverController {
     private let model: AppModel
     /// 仅在 UI 走查（SIPMOMENT_DEBUG_OPEN=popover）时承载 PopoverView 的独立窗口。
     private var debugWindow: NSWindow?
+    /// 强持有调试窗口的控制器：NSWindow.contentView 只持有 NSView，
+    /// 若不保留控制器，其 Combine 订阅会随局部变量释放而立即取消。
+    private var debugViewController: PopoverView?
 
     init(model: AppModel) {
         self.model = model
@@ -50,6 +53,7 @@ final class PopoverController {
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        debugViewController = vc
         debugWindow = window
     }
 
@@ -57,6 +61,7 @@ final class PopoverController {
         popover.performClose(nil)
         debugWindow?.close()
         debugWindow = nil
+        debugViewController = nil
     }
 
     func toggle(relativeTo button: NSStatusBarButton) {

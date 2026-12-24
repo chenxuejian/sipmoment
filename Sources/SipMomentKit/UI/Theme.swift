@@ -52,6 +52,8 @@ enum SipTheme {
                 ? NSColor(srgbRed: 0x0F / 255.0, green: 0x16 / 255.0, blue: 0x20 / 255.0, alpha: 0.94)
                 : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.90)
         }
+        /// 开启「减少透明」时的不透明遮罩底色。
+        static let overlayOpaqueBackground = dynamic(light: 0xFFFFFF, dark: 0x0F1620)
         /// 遮罩上的正文（与 surfaceOverlay 成对）。
         static let textOnOverlay = dynamic(light: 0x1D1D1F, dark: 0xF5F5F7)
         static let textOnOverlaySecondary = dynamic(light: 0x6E6E73, dark: 0xA1A1A6)

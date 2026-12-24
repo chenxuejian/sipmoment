@@ -591,3 +591,33 @@
 
 ### 验证
 319 用例 / 27 套件全通过；业务 UI 裸色值/裸字号 0；`assert-no-network.sh` ALL PASS；universal 包 7.5M；浅色/深色各 10 场景存活，放大核验 `artifacts/ui-snapshots/{light,dark}/fullscreen.png` 无透字、无截断、无重叠，深浅色对比度正常。
+
+---
+
+## 13. 落地记录（v2.4）：高级折叠组件、模块化拆分与主页面提醒倒计时
+
+### 目标
+用户反馈「提醒栏下方高级按钮显示异常」「项目组件/逻辑/样式耦合」「主页面希望看到每个提醒事项距离下次触发的倒计时，且准确、随数据同步刷新」。
+
+### 高级折叠组件 `SipDisclosureView`（`UI/Components.swift`）
+- 问题：系统 `.roundedDisclosure` + `.toggle` 在 `NSStackView` 中被水平压缩为「高...」，展开区易被裁切。
+- 方案：自研 `NSView` 折叠组件，标题行由箭头（`chevron.right` / `chevron.down` 随状态切换）+ 完整标题组成，内容区以 `isHidden` 为唯一事实源，展开态铺满整行（`widthAnchor.constraint(equalTo: stack.widthAnchor)`），并写入 `setAccessibilityValue("已展开"/"已收起")`。
+- 验证：`SIPMOMENT_DEBUG_ADVANCED=1` 走查显示完整「高级选项」、向下箭头与 7 项进阶参数，无压缩、无裁切。
+
+### 模块化拆分
+- **Settings**：`SettingsDefinitions.swift`（类型/预设/按钮/工具）、`SettingsTabBuilders.swift`（控件工厂与 6 个 Tab）、`SettingsView.swift`（状态、生命周期、订阅、校验、动作）、`SettingsWindowController.swift`（窗口控制器）。
+- **Overlay**：`OverlayModels.swift`（`BreakViewModel` 与解锁进度）、`OverlayControls.swift`（`LongPressSkipControl` / `OverlayProgressBar`）、`OverlayViews.swift`、`OverlayWindowController.swift`。
+- **Popover**：`PopoverView.swift`、`ProgressRingView.swift`、`ReminderCountdownSection.swift`。
+- **Services**：`ReminderCountdownService.swift`（倒计时纯逻辑，独立可单测）。
+
+### Popover 提醒倒计时区块规范
+- 位置：进度环与关键数字行之后、暂停/静默控制行之前；卡片宽度与 `rootStack` 对齐。
+- 行结构：SF Symbol 图标 + 任务名 + 等宽倒计时（`ReminderCountdownService.format` 输出 `MM:SS` / `H:MM:SS`）；无后续安排显示「今日已结束」。
+- 层级着色：A 级强弹窗 → 品牌蓝，B 级引导 → 警告橙，C 级温和 → 次要灰；`CountdownRow.update(seconds:)` 仅在显示文本变化时更新，避免无谓重绘。
+- 数据源：`AppModel` 以 1Hz 从 `stateStore.checkpoints` 重算（忽略已终结/过期检查点、剩余秒数向上取整），经 `countdownsPublisher` 推送；`refreshAll()` 同步调用，保证记录与设置变更立即反映。
+
+### 关键坑
+`PopoverController.showInDebugWindow()` 中 `PopoverView` 若为局部变量，`NSWindow.contentView` 只强持有 `NSView` 而不强持有 `NSViewController`，控制器随函数返回释放、`cancellables` 销毁，Combine 订阅全部取消，导致调试窗口倒计时仅显示首帧。修复：在 `PopoverController` 中新增 `debugViewController` 强引用并在 `close()` 释放。正式路径 `popover.contentViewController` 本就强持有，不受影响。
+
+### 验证
+326 用例 / 27 套件全通过；业务 UI 裸色值/裸字号 0；`assert-no-network.sh` ALL PASS；`build-app.sh release universal` 7.7M；浅色/深色各 10 场景存活；连续截图验证倒计时从 `03:31` 同步递减至 `03:28`（3 秒间隔）。README 嵌入 6 张窗口级干净截图（`docs/screenshots/`），相对路径引用。
