@@ -87,6 +87,8 @@ public struct ReduceResult: Equatable, Sendable {
 /// - `Escalated` 只有一条入边（来自 `Notified`）→ C9
 /// - `Completed / Skipped / Missed` 无出边 → 终态不再被唤醒
 /// - **没有任何边指向 `Planned`** → 不可能「重新排回计划」，即不补发的结构保证（C7）
+/// - 批量终结类事件（`sleep` / `lock` / `idleBegan` / `wake` / `unlock` / `idleEnded`）
+///   **只终结已到期的检查点**，未到期的项一律保持原状态（见 `expireDue`）
 public enum ReminderStateMachine {
 
     public static func reduce(states: [String: ReminderState],
@@ -403,21 +405,26 @@ public enum ReminderStateMachine {
             }
             fx.append(.refreshProgress)
 
-        // MARK: 睡眠 / 锁屏 → 全部非终态记 Missed，不补发
+        // MARK: 睡眠 / 锁屏 / 空闲 → 只终结「已到期」的非终态检查点，未来项保持不变
+        //
+        // 注意：**绝不能**把「当天所有非终态」一次性标成 missed。
+        // 引擎在 `load` 时把当天剩余检查点全部初始化为 `.planned`，若空闲 / 锁屏 / 睡眠
+        // 无差别终结，一次 15 分钟空闲就会把 08:30–18:00 全天提醒提前杀光，
+        // 倒计时随即返回「今日已结束」（线上事故根因）。
         case .sleep:
-            fx += expireAll(&s, reason: .sleep, ctx: ctx)
+            fx += expireDue(&s, reason: .sleep, ctx: ctx)
         case .lock:
-            fx += expireAll(&s, reason: .lock, ctx: ctx)
+            fx += expireDue(&s, reason: .lock, ctx: ctx)
         case .idleBegan:
-            fx += expireAll(&s, reason: .idle, ctx: ctx)
+            fx += expireDue(&s, reason: .idle, ctx: ctx)
         case .idleEnded:
-            fx += expireExpiredPlanned(&s, reason: .idle, ctx: ctx)
+            fx += expireDue(&s, reason: .idle, ctx: ctx)
 
-        // MARK: 唤醒 / 解锁 → 只清理已过期的计划项，不补发
+        // MARK: 唤醒 / 解锁 → 同样只清理已到期项，不补发
         case .wake:
-            fx += expireExpiredPlanned(&s, reason: ctx.interruptionReason ?? .sleep, ctx: ctx)
+            fx += expireDue(&s, reason: ctx.interruptionReason ?? .sleep, ctx: ctx)
         case .unlock:
-            fx += expireExpiredPlanned(&s, reason: ctx.interruptionReason ?? .lock, ctx: ctx)
+            fx += expireDue(&s, reason: ctx.interruptionReason ?? .lock, ctx: ctx)
 
         // MARK: 前台应用变化（会议白名单命中 → 撤下全屏）
         case .frontmostAppChanged(let bundleID):
@@ -660,48 +667,27 @@ public enum ReminderStateMachine {
         )
     }
 
-    // MARK: - 批量终结
+    // MARK: - 批量终结（只终结已到期项）
 
-    /// 把所有非终态检查点记为 Missed（睡眠 / 锁屏 / 空闲）。
-    private static func expireAll(_ s: inout [String: ReminderState],
-                                  reason: MissReason,
-                                  ctx: ReduceContext) -> [Effect] {
-        var fx: [Effect] = []
-        for (id, state) in s.sorted(by: { $0.key < $1.key }) where !state.isTerminal {
-            s[id] = .missed(reason: reason)
-            switch state {
-            case .notified(let deliveryID, _, let count):
-                fx.append(.dismiss(deliveryID: deliveryID))
-                fx.append(.cancelWakeup(key: WakeupKey.window(id)))
-                fx.append(.cancelWakeup(key: WakeupKey.escalate(id)))
-                fx.append(.persist(record(cp: checkpoint(id: id, ctx: ctx), kind: "missed",
-                                          before: state.kindLabel, after: "missed",
-                                          reason: reason.rawValue, ctx: ctx, snoozeCount: count)))
-            case .escalated(let windowID, _, _):
-                fx.append(.dismissFullScreen(windowID: windowID))
-                fx.append(.cancelWakeup(key: WakeupKey.window(id)))
-                fx.append(.persist(record(cp: checkpoint(id: id, ctx: ctx), kind: "missed",
-                                          before: state.kindLabel, after: "missed",
-                                          reason: reason.rawValue, ctx: ctx)))
-            case .snoozed(_, let count, _):
-                fx.append(.cancelWakeup(key: WakeupKey.snooze(id)))
-                fx.append(.persist(record(cp: checkpoint(id: id, ctx: ctx), kind: "missed",
-                                          before: state.kindLabel, after: "missed",
-                                          reason: reason.rawValue, ctx: ctx, snoozeCount: count)))
-            default:
-                fx.append(.persist(record(cp: checkpoint(id: id, ctx: ctx), kind: "missed",
-                                          before: state.kindLabel, after: "missed",
-                                          reason: reason.rawValue, ctx: ctx)))
-            }
-        }
-        if !fx.isEmpty { fx.append(.refreshProgress) }
-        return fx
-    }
-
-    /// 只清理「已过期且尚未终结」的检查点（唤醒 / 解锁 / 空闲结束）。
-    private static func expireExpiredPlanned(_ s: inout [String: ReminderState],
-                                             reason: MissReason,
-                                             ctx: ReduceContext) -> [Effect] {
+    /// 终结「已到期且尚未终结」的检查点（`due <= ctx.now`），供
+    /// `.sleep` / `.lock` / `.idleBegan` / `.idleEnded` / `.wake` / `.unlock` 共用。
+    ///
+    /// 到期时刻的判定：
+    /// - `.planned` / `.preNotice` → `cp.at`（尚未到点 → **保持原状态**）
+    /// - `.notified` / `.escalated` → `cp.at`（这两个状态只可能在到点后被投递，必然已到期）
+    /// - `.snoozed` → `until`（`until > ctx.now` 的未来稍后 → **保持 `.snoozed`**）
+    ///
+    /// 这是「空闲 / 锁屏 / 睡眠不会把当天剩余提醒提前清空」的结构保证：
+    /// 未来检查点保持原状态，由 `reconcileWakeups` 继续排期。
+    ///
+    /// - Parameters:
+    ///   - s: 待更新的状态表（原地修改）
+    ///   - reason: 记入 `missed(reason:)` 与事件日志的原因
+    ///   - ctx: reducer 上下文（提供 `now` 与检查点表）
+    /// - Returns: 需要执行的副作用（dismiss / cancelWakeup / persist / refreshProgress）
+    private static func expireDue(_ s: inout [String: ReminderState],
+                                 reason: MissReason,
+                                 ctx: ReduceContext) -> [Effect] {
         var fx: [Effect] = []
         for (id, state) in s.sorted(by: { $0.key < $1.key }) where !state.isTerminal {
             guard let cp = checkpoint(id: id, ctx: ctx) else { continue }
@@ -710,6 +696,7 @@ public enum ReminderStateMachine {
             case .snoozed(let until, _, _): due = until
             default: due = cp.at
             }
+            // 尚未到期：保持原状态（这是本函数与旧 `expireAll` 的关键差异）
             guard due <= ctx.now else { continue }
 
             s[id] = .missed(reason: reason)
@@ -723,9 +710,15 @@ public enum ReminderStateMachine {
                                           reason: reason.rawValue, ctx: ctx, snoozeCount: count)))
             case .escalated(let windowID, _, _):
                 fx.append(.dismissFullScreen(windowID: windowID))
+                fx.append(.cancelWakeup(key: WakeupKey.window(id)))
                 fx.append(.persist(record(cp: cp, kind: "missed",
                                           before: state.kindLabel, after: "missed",
                                           reason: reason.rawValue, ctx: ctx)))
+            case .snoozed(_, let count, _):
+                fx.append(.cancelWakeup(key: WakeupKey.snooze(id)))
+                fx.append(.persist(record(cp: cp, kind: "missed",
+                                          before: state.kindLabel, after: "missed",
+                                          reason: reason.rawValue, ctx: ctx, snoozeCount: count)))
             default:
                 fx.append(.persist(record(cp: cp, kind: "missed",
                                           before: state.kindLabel, after: "missed",

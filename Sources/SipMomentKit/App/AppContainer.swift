@@ -474,6 +474,11 @@ final class AppContainer {
             break
         }
 
+        // 跨天兜底：系统睡眠 / App Nap 会让 00:00 的 dayRollover 唤醒延迟甚至错过，
+        // 于是恢复类事件可能带着「昨天的检查点集合」在「今天」被处理。
+        // 这里先补一次 dayRollover 重建当天检查点，再处理事件本身。
+        await catchUpDayRolloverIfNeeded(for: event)
+
         await engine.handle(event)
 
         switch event {
@@ -483,6 +488,24 @@ final class AppContainer {
             break
         }
         refreshUI()
+    }
+
+    /// 恢复类事件（`wake` / `unlock` / `idleEnded`）到达时，若本地日已跨过
+    /// `stateStore.currentDay`，先补一次 `.dayRollover` 重建当天检查点。
+    ///
+    /// 幂等性：`onDayRollover` 会 `stateStore.setDay(day)`，因此同一天内只会触发一次；
+    /// 非恢复类事件不参与（它们不影响「跨天漏排」这一路径）。
+    private func catchUpDayRolloverIfNeeded(for event: ReminderEvent) async {
+        switch event {
+        case .wake, .unlock, .idleEnded:
+            break
+        default:
+            return
+        }
+        let today = LocalDate(date: clock.now, calendar: calendar)
+        guard today != stateStore.currentDay else { return }
+        log.event("dayRolloverCatchUp", reason: today.iso)
+        await engine.handle(.dayRollover(today))
     }
 
     /// 睡眠 / 锁屏之后恢复排期（引擎在 wake 时已按状态 reconcile，这里只做 UI 刷新）。

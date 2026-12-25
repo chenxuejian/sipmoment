@@ -583,17 +583,21 @@ enum ReminderStateMachineTests {
             },
 
             // 14
-            TestCase(name: "sleep / lock / idleBegan：所有非终态 → missed(对应原因)，终态不变") {
-                let ids = (0..<7).map { cps[$0].id }
+            TestCase(name: "sleep / lock / idleBegan：只终结已到期非终态 → missed(对应原因)，未来项与终态不变") {
+                // cps（默认时段 + 60 分钟间隔）：
+                // 0=08:30 1=09:30 2=10:30 3=11:30 4=13:30 5=14:30 6=15:30 7=16:30 8=17:30 9=18:00
+                // now = 10:30 → 0/1/2 已到期，3 之后仍在未来
+                let ids = (0..<8).map { cps[$0].id }
                 let states: [String: ReminderState] = [
-                    ids[0]: .planned,
-                    ids[1]: notifiedState(ids[1], deliveryID: "d1"),
-                    ids[2]: escalatedState(ids[2], windowID: "w1"),
-                    ids[3]: .snoozed(until: cp1030.at.addingTimeInterval(600),
-                                     count: 1, originCheckpointID: ids[3]),
-                    ids[4]: .completed(entryID: "e1", amountMl: 250),
-                    ids[5]: .skipped(reason: .userAction),
-                    ids[6]: .missed(reason: .lunch)
+                    ids[0]: .planned,                                          // 08:30 已到期
+                    ids[1]: notifiedState(ids[1], deliveryID: "d1"),            // 09:30 已到期
+                    ids[2]: escalatedState(ids[2], windowID: "w1"),             // 10:30 恰好到期
+                    ids[3]: .planned,                                          // 11:30 未来 → 保持
+                    ids[4]: .snoozed(until: cp1030.at.addingTimeInterval(600),  // 13:30 未来稍后 → 保持
+                                     count: 1, originCheckpointID: ids[4]),
+                    ids[5]: .completed(entryID: "e1", amountMl: 250),
+                    ids[6]: .skipped(reason: .userAction),
+                    ids[7]: .missed(reason: .lunch)
                 ]
                 let cases: [(ReminderEvent, MissReason)] = [
                     (.sleep, .sleep),
@@ -603,25 +607,155 @@ enum ReminderStateMachineTests {
                 for (event, reason) in cases {
                     let ctx = makeCtx(now: cp1030.at)
                     let result = ReminderStateMachine.reduce(states: states, event: event, ctx: ctx)
-                    for i in 0..<4 {
+                    // 已到期 → missed(对应原因)
+                    for i in 0..<3 {
                         try expectEqual(result.states[ids[i]], .missed(reason: reason),
-                                        "非终态 \(i) 应记为 \(reason)")
+                                        "已到期项 \(i) 应记为 \(reason)")
                     }
-                    try expectEqual(result.states[ids[4]], .completed(entryID: "e1", amountMl: 250))
-                    try expectEqual(result.states[ids[5]], .skipped(reason: .userAction))
-                    try expectEqual(result.states[ids[6]], .missed(reason: .lunch))
+                    // 未来项保持原状态（本次线上事故的核心断言）
+                    try expectEqual(result.states[ids[3]], .planned,
+                                    "未来的 planned 必须保持 planned")
+                    try expectEqual(result.states[ids[4]],
+                                    .snoozed(until: cp1030.at.addingTimeInterval(600),
+                                             count: 1, originCheckpointID: ids[4]),
+                                    "未来的 snoozed 必须保持 snoozed")
+                    // 终态不变
+                    try expectEqual(result.states[ids[5]], .completed(entryID: "e1", amountMl: 250))
+                    try expectEqual(result.states[ids[6]], .skipped(reason: .userAction))
+                    try expectEqual(result.states[ids[7]], .missed(reason: .lunch))
+
                     try expectEqual(dismissedIDs(result.effects), ["d1"])
                     try expectEqual(dismissedWindows(result.effects), ["w1"])
                     let cancelled = cancelledKeys(result.effects)
                     try expect(cancelled.contains(WakeupKey.window(ids[1])))
                     try expect(cancelled.contains(WakeupKey.escalate(ids[1])))
-                    try expect(cancelled.contains(WakeupKey.snooze(ids[3])))
+                    try expect(cancelled.contains(WakeupKey.window(ids[2])),
+                               "escalated 应取消响应窗口唤醒")
+                    try expect(!cancelled.contains(WakeupKey.snooze(ids[4])),
+                               "未来 snoozed 的唤醒不应被取消")
                     let records = persists(result.effects)
-                    try expectEqual(records.count, 4, "4 个非终态应各持久化一条")
+                    try expectEqual(records.count, 3, "3 个已到期非终态应各持久化一条")
                     try expect(records.allSatisfy { $0.reason == reason.rawValue },
                                "持久化原因应为 \(reason.rawValue)")
                     try expect(result.effects.contains(.refreshProgress))
                 }
+            },
+
+            // 14b（回归）a) idleBegan / lock / sleep 不得清空当天剩余的未来检查点
+            TestCase(name: "回归：idleBegan / lock / sleep 后当天剩余的未来 planned 检查点仍保留") {
+                // 全天 10 个检查点都是 planned（等价于 ReminderEngine.load 的初始状态）
+                var states: [String: ReminderState] = [:]
+                for cp in cps { states[cp.id] = .planned }
+                let now = cp1030.at // 10:30
+                let cases: [(ReminderEvent, MissReason)] = [
+                    (.idleBegan, .idle),
+                    (.lock, .lock),
+                    (.sleep, .sleep)
+                ]
+                for (event, reason) in cases {
+                    let ctx = makeCtx(now: now)
+                    let result = ReminderStateMachine.reduce(states: states, event: event, ctx: ctx)
+                    // 08:30 / 09:30 / 10:30 已到期 → missed
+                    for i in 0..<3 {
+                        try expectEqual(result.states[cps[i].id], .missed(reason: reason),
+                                        "已到期 \(cps[i].id) 应记为 \(reason)")
+                    }
+                    // 11:30 起的 7 个检查点仍在未来 → 必须保持 planned
+                    for i in 3..<cps.count {
+                        try expectEqual(result.states[cps[i].id], .planned,
+                                        "未来 \(cps[i].id) 在 \(event.debugName) 后必须保持 planned")
+                    }
+                    try expectEqual(persists(result.effects).count, 3,
+                                    "只应持久化 3 个已到期项")
+                    try expect(result.effects.contains(.refreshProgress))
+                }
+
+                // 阈值边界：now 早于第一个检查点时，一个都不应被终结
+                let earlyCtx = makeCtx(now: cal.date(on: day, minuteOfDay: 480)) // 08:00
+                let untouched = ReminderStateMachine.reduce(
+                    states: states, event: .idleBegan, ctx: earlyCtx)
+                try expectEqual(untouched.states, states, "尚未到期时不应终结任何检查点")
+                try expect(untouched.effects.isEmpty, "尚未到期时不应产生任何副作用")
+            },
+
+            // 14c（回归）b) 未来的 snoozed 在 idleBegan 后保持 snoozed
+            TestCase(name: "回归：idleBegan 后未来 snoozed 保持 snoozed，已到期 snoozed → missed(.idle)") {
+                let now = cp1030.at // 10:30
+                // 09:30 的 snoozed 到 09:40 已过期；11:30 的 snoozed 到 11:40 仍在未来
+                let dueUntil = cal.date(on: day, minuteOfDay: 580)      // 09:40
+                let futureUntil = cal.date(on: day, minuteOfDay: 700)   // 11:40
+                let states: [String: ReminderState] = [
+                    cp0930.id: .snoozed(until: dueUntil, count: 1, originCheckpointID: cp0930.id),
+                    cp1130.id: .snoozed(until: futureUntil, count: 2, originCheckpointID: cp1130.id)
+                ]
+                let ctx = makeCtx(now: now)
+                let result = ReminderStateMachine.reduce(
+                    states: states, event: .idleBegan, ctx: ctx)
+
+                try expectEqual(result.states[cp0930.id], .missed(reason: .idle),
+                                "已到期的 snoozed 应记为 missed(.idle)")
+                try expectEqual(result.states[cp1130.id],
+                                .snoozed(until: futureUntil, count: 2, originCheckpointID: cp1130.id),
+                                "未来的 snoozed 必须保持 snoozed")
+                let cancelled = cancelledKeys(result.effects)
+                try expect(cancelled.contains(WakeupKey.snooze(cp0930.id)),
+                           "已到期 snoozed 应取消 snooze 唤醒")
+                try expect(!cancelled.contains(WakeupKey.snooze(cp1130.id)),
+                           "未来 snoozed 的唤醒不应被取消")
+                let records = persists(result.effects)
+                try expectEqual(records.count, 1, "只应持久化已到期的那一个")
+                try expectEqual(records[0].checkpointID, cp0930.id)
+                try expectEqual(records[0].snoozeCount, 1, "应带上 snoozeCount")
+                try expect(result.effects.contains(.refreshProgress))
+            },
+
+            // 14d（回归）c) 跨天 dayRollover 重建后立即 idleBegan，不会把新一天全天清空
+            TestCase(name: "回归：跨天 dayRollover 重建后立即 idleBegan，新一天检查点不被清空") {
+                let newDay = day.nextDay(in: cal)
+                let newCps = CheckpointGenerator.checkpoints(
+                    for: newDay, schedule: .default, interval: 60,
+                    taskID: TaskIDs.water, calendar: cal)
+                try expectEqual(newCps.count, cps.count, "跨天后检查点数量应一致")
+
+                // ① 00:00 的 dayRollover：昨日非终态记为 missed(.dayRollover)，states 清空
+                let yesterdayStates: [String: ReminderState] = [
+                    cps[0].id: .planned,
+                    cps[1].id: notifiedState(cps[1].id, deliveryID: "d1")
+                ]
+                let rollover = ReminderStateMachine.reduce(
+                    states: yesterdayStates,
+                    event: .dayRollover(newDay),
+                    ctx: makeCtx(now: cal.date(on: newDay, minuteOfDay: 0), checkpoints: cps))
+                try expect(rollover.states.isEmpty, "跨零点后 states 应清空")
+
+                // ② 引擎按 newDay 重建：全部检查点初始化为 planned
+                var rebuilt: [String: ReminderState] = [:]
+                for cp in newCps { rebuilt[cp.id] = .planned }
+
+                // ③ 新一天 08:00 立刻空闲：一个都不应被终结
+                let earlyCtx = makeCtx(now: cal.date(on: newDay, minuteOfDay: 480),
+                                       checkpoints: newCps)
+                let idleEarly = ReminderStateMachine.reduce(
+                    states: rebuilt, event: .idleBegan, ctx: earlyCtx)
+                try expectEqual(idleEarly.states, rebuilt, "新一天尚未到期时不应终结任何检查点")
+                try expect(idleEarly.effects.isEmpty, "不应产生任何副作用")
+
+                // ④ 新一天 10:30 空闲：只终结 08:30 / 09:30 / 10:30，其余 7 个保持 planned
+                let midCtx = makeCtx(now: cal.date(on: newDay, minuteOfDay: 630),
+                                     checkpoints: newCps)
+                let idleMid = ReminderStateMachine.reduce(
+                    states: rebuilt, event: .idleBegan, ctx: midCtx)
+                for i in 0..<3 {
+                    try expectEqual(idleMid.states[newCps[i].id], .missed(reason: .idle))
+                }
+                for i in 3..<newCps.count {
+                    try expectEqual(idleMid.states[newCps[i].id], .planned,
+                                    "新一天未来 \(newCps[i].id) 必须保持 planned")
+                }
+                try expectEqual(persists(idleMid.effects).count, 3)
+                // 事件记录的 localDate 应归属新一天
+                try expect(persists(idleMid.effects).allSatisfy { $0.localDate == newDay },
+                           "记录应归属新一天")
             },
 
             // 15
