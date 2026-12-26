@@ -110,13 +110,13 @@ enum PresetKind: String, CaseIterable {
             lunchStartMinute: 720,
             afternoonStartMinute: 810,
             endMinute: 1080,
-            intervalMinutes: 60
+            intervalMinutes: 30
         )
         settings.goal = GoalSettings(
             dailyGoalMl: 2000,
             cupCapacityMl: 1000,
             markMl: autoMarkMl(for: 1000),
-            quickAddMl: [50, 100, 250, 500]
+            quickAddMl: [250]
         )
         // ReminderSettings() 默认值即「温和 / 15 分钟稍后 / 升级 60 秒 /
         // 护眼 20×20 / 起身 60×60 / 强弹窗开且仅喝水护眼起身」。
@@ -128,6 +128,7 @@ enum PresetKind: String, CaseIterable {
 
         case .sedentaryProtection:
             settings.schedule.intervalMinutes = 45
+            settings.reminder.taskConfigs[TaskIDs.water]?.intervalMinutes = 45
             settings.reminder.eyeRestIntervalMinutes = 20
             settings.reminder.standUpIntervalMinutes = 45
             for taskID in [TaskIDs.standUp, TaskIDs.stretch, TaskIDs.posture] {

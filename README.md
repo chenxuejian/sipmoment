@@ -9,7 +9,7 @@
 ## 功能
 
 - **菜单栏图标**：与应用 Logo 一致的青绿渐变圆角方 + 白色水滴 + 明亮进度环，实时显示今日饮水进度与百分比，更醒目、更明亮
-- **Popover 面板**：进度环、已喝/目标/还差、**各提醒事项实时倒计时**（每秒刷新，与检查点同源）、**外观主题切换按钮**（跟随系统 / 明亮 / 暗黑，即时生效并持久化）、快捷记录（+50/+100/+250/+500）、自定义输入、今日记录列表、暂停/恢复
+- **Popover 面板**：进度环、已喝/目标/还差、**各提醒事项实时倒计时**（每秒刷新，与检查点同源）、**外观主题切换按钮**（跟随系统 / 明亮 / 暗黑，即时生效并持久化）、快捷记录（+250 ml）、自定义输入、今日记录列表、暂停/恢复
 - **智能提醒**：7 状态提醒机（planned → preNotice → notified → escalated → snoozed → completed/skipped/missed）
 - **进度门控**：缺口 < max(150 ml, 8% × 目标) 时不提醒
 - **午休静默**：午休期间不生成检查点，进度保持上午段累计
@@ -146,7 +146,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **339 个用例 / 30 个测试套件全部通过**：
+当前 **353 个用例 / 31 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -179,6 +179,7 @@ swift build --disable-sandbox
 | AppPaths | 标准数据目录 / 环境变量覆盖（UI 走查隔离） | 2 |
 | ReminderCountdown | 各提醒事项实时倒计时推导 / 终结检查点 / 时间格式化 | 7 |
 | AppearanceMode | 外观三模式 / 编解码与向后兼容 / 提肛运动任务配置与文案 | 4 |
+| WaterReminderAdjustments | 跨天归零 / 全屏状态一致 / 快捷容量 [250] / 默认 30 分钟与配置迁移 | 11 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -224,7 +225,7 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 
 - **快速开始预设**：设置页顶部 3 张卡片一键套用整套配置，点击即写入并保存；预设内容见 `SettingsView.swift` 的 `PresetKind.apply(to:)`。
 - **零手填配置**：20 类时间/间隔/目标/杯量/提示音等输入统一为 `NSPopUpButton` 预设下拉，工作时段 07:00–22:00 每 30 分钟一档；若已有持久化值不在候选表内则自动追加，避免改变既有行为。
-- **自动推算**：快捷饮水按钮数值按杯容量 85% 自动计算，无需手动输入。
+- **自动推算**：杯容量变化时「刻度」按 85% 自动计算；快捷加水固定单一 250 ml（精确补录使用主面板自定义输入）。
 - **高级选项折叠**：`snoozeLimit`、`escalationDelaySeconds`、`strictDailyCap`、`floatingCardSuppressHours`、护眼/起身时长与提前预告收纳在默认收起的「高级选项」中。
 - **强弹窗大字阶梯与卡片层级**：`overlayDisplay` 96pt / `overlayTitle` 52pt bold / `overlayDetail` 22pt / `overlayButton` 20pt / `overlayHint` 19pt / `overlayLongPress` 17pt / `overlayBadge` 15pt；新增居中卡片容器（760pt 宽上限、28pt 圆角、近不透明 `overlayCardFill`）、按任务类型匹配的顶部类别徽章（图标 + 文案）、解锁进度条 `OverlayProgressBar`；按钮高度 56pt、长按条 360×60。悬浮卡沿用 `floating*` 阶梯。
 
@@ -271,7 +272,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 30 个套件（339 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 31 个套件（353 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh

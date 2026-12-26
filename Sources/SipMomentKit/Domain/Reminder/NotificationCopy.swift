@@ -51,6 +51,14 @@ public enum WaterCopy {
         }
     }
 
+    /// 全屏强弹窗（及悬浮卡）的实时状态行：唯一事实源为当前当日实际记录。
+    /// 文案包含「已喝 X / Y ml」「还差 Z ml」「今天 P%」，与 `ProgressService.snapshot` 同源。
+    public static func statusLine(drankMl: Int, expectedMl: Int, goalMl: Int) -> String {
+        let shortfall = ExpectedIntakeCalculator.shortfall(expectedMl: expectedMl, drankMl: drankMl)
+        let percent = goalMl > 0 ? Int((Double(drankMl) / Double(goalMl) * 100).rounded()) : 0
+        return "已喝 \(drankMl) / \(goalMl) ml · 还差 \(max(0, shortfall)) ml · 今天 \(percent)%"
+    }
+
     /// 下班总结（P1-05 可选）
     public static func closingSummary(entryCount: Int, totalMl: Int, goalMl: Int) -> NotificationCopy {
         let rate = goalMl > 0 ? Int((Double(totalMl) / Double(goalMl) * 100).rounded()) : 0

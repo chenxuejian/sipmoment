@@ -103,8 +103,8 @@ final class FullScreenBreakView: NSView {
         headlineLabel.maximumNumberOfLines = 0
         headlineLabel.lineBreakMode = .byWordWrapping
 
-        // 说明文字
-        detailLabel.stringValue = request.detail
+        // 说明文字（喝水任务优先展示实时状态行，避免沿用构造提醒时的旧数字）
+        detailLabel.stringValue = viewModel.statusText ?? request.detail
         detailLabel.font = SipTheme.Font.overlayDetail
         detailLabel.textColor = SipTheme.Color.textOnOverlaySecondary
         detailLabel.alignment = .center
@@ -288,6 +288,10 @@ final class FullScreenBreakView: NSView {
     }
 
     private func refreshUI() {
+        if let status = viewModel.statusText {
+            detailLabel.stringValue = status
+            detailLabel.isHidden = status.isEmpty
+        }
         let unlocked = viewModel.isUnlocked
         countdownLabel.isHidden = unlocked
         countdownLabel.stringValue = "\(viewModel.remainingSeconds)"
@@ -357,6 +361,7 @@ final class FloatingCardView: NSView {
     private let onSnooze: (Int) -> Void
     private let onClose: () -> Void
 
+    private let infoLabel = NSTextField(labelWithString: "")
     private let countdownLabel = NSTextField(labelWithString: "")
     private let progressIndicator = NSProgressIndicator()
 
@@ -417,12 +422,12 @@ final class FloatingCardView: NSView {
         addSubview(body)
 
         let shortfall = delivery.shortfallMl.map { "还差 \($0) ml" }
-        let info = NSTextField(labelWithString: shortfall ?? delivery.title)
-        info.font = SipTheme.Font.floatingInfo
-        info.textColor = SipTheme.Color.textPrimary
-        info.lineBreakMode = .byTruncatingTail
-        info.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(info)
+        infoLabel.stringValue = shortfall ?? delivery.title
+        infoLabel.font = SipTheme.Font.floatingInfo
+        infoLabel.textColor = SipTheme.Color.textPrimary
+        infoLabel.lineBreakMode = .byTruncatingTail
+        infoLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(infoLabel)
 
         let quickBtn = SipButton.make("喝了 \(ReminderConstants.quickActionAmountMl) ml", style: .primary, target: self, action: #selector(quickLog))
         quickBtn.font = SipTheme.Font.floatingButton
@@ -461,11 +466,11 @@ final class FloatingCardView: NSView {
             body.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             body.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
 
-            info.topAnchor.constraint(equalTo: body.bottomAnchor, constant: 6),
-            info.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            info.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            infoLabel.topAnchor.constraint(equalTo: body.bottomAnchor, constant: 6),
+            infoLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            infoLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
 
-            quickBtn.topAnchor.constraint(equalTo: info.bottomAnchor, constant: 10),
+            quickBtn.topAnchor.constraint(equalTo: infoLabel.bottomAnchor, constant: 10),
             quickBtn.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             quickBtn.widthAnchor.constraint(equalToConstant: 150),
             quickBtn.heightAnchor.constraint(equalToConstant: 36),
@@ -499,6 +504,12 @@ final class FloatingCardView: NSView {
         if window == nil {
             stopDismissTimer()
         }
+    }
+
+    /// 悬浮卡展示期间同步当前当日饮水状态（与全屏强弹窗同源）。
+    func updateStatus(_ text: String) {
+        guard delivery.taskID == TaskIDs.water else { return }
+        infoLabel.stringValue = text
     }
 
     private func updateCountdownUI() {

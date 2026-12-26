@@ -217,8 +217,11 @@ public enum ReminderStateMachine {
             let goal = ctx.settings.goal.dailyGoalMl
             let expected = ExpectedIntakeCalculator.expected(at: ctx.now, goalMl: goal,
                                                              schedule: ctx.schedule, calendar: ctx.calendar)
-            let shortfall = ExpectedIntakeCalculator.shortfall(expectedMl: expected, drankMl: ctx.drankMl)
-            let percent = goal > 0 ? Int((Double(ctx.drankMl) / Double(goal) * 100).rounded()) : 0
+            // 喝水全屏强弹窗的状态数字必须以当前 ctx.drankMl（当日实际记录）为准，
+            // 不用构造提醒时的旧文案；confirmButtonTitle 仍是动作文案，不改成已喝总量。
+            let liveDetail = WaterCopy.statusLine(drankMl: ctx.drankMl,
+                                                  expectedMl: expected,
+                                                  goalMl: goal)
 
             let request: FullScreenRequest
             if let copy = copy {
@@ -227,7 +230,7 @@ public enum ReminderStateMachine {
                     checkpointID: id,
                     taskID: cp.taskID,
                     headline: copy.headline,
-                    detail: copy.detail,
+                    detail: cp.taskID == TaskIDs.water ? liveDetail : copy.detail,
                     countdownSeconds: countdown,
                     unlockableAt: unlockableAt,
                     confirmAmountMl: ReminderConstants.quickActionAmountMl,
@@ -244,7 +247,7 @@ public enum ReminderStateMachine {
                     checkpointID: id,
                     taskID: cp.taskID,
                     headline: "喝口水，休息 10 秒",
-                    detail: "还差 \(shortfall) ml · 今天 \(percent)%",
+                    detail: cp.taskID == TaskIDs.water ? liveDetail : "",
                     countdownSeconds: countdown,
                     unlockableAt: unlockableAt,
                     confirmAmountMl: ReminderConstants.quickActionAmountMl,

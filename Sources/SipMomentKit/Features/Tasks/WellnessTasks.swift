@@ -48,10 +48,11 @@ public final class WaterTask: WellnessTask {
 
     public func fullScreenCopy(for checkpoint: Checkpoint, context: TaskContext) -> FullScreenCopy? {
         let goal = context.settings.goal.dailyGoalMl
-        let percent = goal > 0 ? Int((Double(context.drankMl) / Double(goal) * 100).rounded()) : 0
         return FullScreenCopy(
             headline: "喝口水，休息 10 秒",
-            detail: "还差 \(max(0, context.shortfallMl)) ml · 今天 \(percent)%",
+            detail: WaterCopy.statusLine(drankMl: context.drankMl,
+                                         expectedMl: context.expectedMl,
+                                         goalMl: goal),
             confirmButtonTitle: "我喝了 \(ReminderConstants.quickActionAmountMl) ml",
             shouldLogWater: true,
             countdownSeconds: Int(ReminderConstants.strictUnlockDelaySeconds)

@@ -267,7 +267,7 @@ extension SettingsView {
         addGroupCard("快捷按钮", [
             formRow("快捷加水", control: makeChoicePopup(key: .quickAdd, width: 250), key: .quickAdd),
             textLabel(
-                "选择一组常用加水量，刻度自动按杯容量 85% 计算。",
+                "一键快捷加水固定为 250 ml；精确补录可在主面板使用自定义输入。",
                 font: SipTheme.Font.caption,
                 color: SipTheme.Color.textSecondary
             ),

@@ -110,6 +110,16 @@ public final class ProgressService: ObservableObject {
 
     // MARK: 刷新
 
+    /// 跨天时立即将当日进度归零并发布空快照，再从当日记录重算。
+    /// 旧日期的 `intake_entries` 不会被删除，历史页数据保持完整。
+    public func resetForNewDay(day: LocalDate) {
+        var empty = ProgressSnapshot.empty(day: day)
+        empty.goalMl = settingsStore.settings.goal.dailyGoalMl
+        empty.strictModeEnabled = settingsStore.settings.strictMode
+        snapshot = empty
+        refresh()
+    }
+
     public func refresh() {
         let settings = settingsStore.settings
         let now = clock.now
@@ -125,7 +135,9 @@ public final class ProgressService: ObservableObject {
         let percent = Int((min(achievement, 1.0) * 100).rounded())
         let isGoalReached = ExpectedIntakeCalculator.isGoalReached(drankMl: drank, goalMl: goal)
 
-        let checkpoints = stateStore.checkpoints.isEmpty ? [] : stateStore.checkpoints
+        // 状态仓尚未跨天时，禁止把昨日检查点与次数带入今日快照
+        let isSameDay = stateStore.currentDay == today
+        let checkpoints = isSameDay ? stateStore.checkpoints : []
         let next = checkpoints
             .filter { $0.taskID == TaskIDs.water && $0.at > now && !stateStore.state(of: $0.id).isTerminal }
             .min { $0.at < $1.at }
@@ -161,7 +173,7 @@ public final class ProgressService: ObservableObject {
             isPaused: settings.isPaused(at: now),
             pauseUntil: settings.pause.pauseUntil,
             entries: entries,
-            stats: stateStore.stats(for: TaskIDs.water),
+            stats: isSameDay ? stateStore.stats(for: TaskIDs.water) : CheckpointStats(),
             strictModeEnabled: settings.strictMode,
             strictDegraded: settings.isStrictDegraded(at: now),
             taskLines: lines,

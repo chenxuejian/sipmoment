@@ -24,6 +24,8 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
     }
 
     var onAction: ((Action) -> Void)?
+    /// 由 AppContainer 注入：读取当前当日实际饮水状态行（与 ProgressService.snapshot 同源）。
+    var statusTextProvider: (() -> String)?
 
     private var floatingPanel: FloatingCardPanel?
     private var floatingCardView: FloatingCardView?
@@ -90,6 +92,9 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
                 self?.onAction?(.dismissFloatingCard)
             }
         )
+        if delivery.taskID == TaskIDs.water, let status = statusTextProvider?() {
+            cardView.updateStatus(status)
+        }
         cardView.frame = NSRect(origin: .zero, size: size)
         panel.contentView = cardView
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
@@ -121,6 +126,9 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
         currentFullScreenRequest = request
 
         let viewModel = BreakViewModel(request: request)
+        if request.taskID == TaskIDs.water {
+            viewModel.statusText = statusTextProvider?()
+        }
         viewModel.onConfirm = { [weak self] in
             if request.shouldLogWater {
                 self?.onAction?(.log(request.confirmAmountMl))
@@ -178,6 +186,16 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
         breakView.frame = NSRect(origin: .zero, size: screen.frame.size)
         window.contentView = breakView
         return window
+    }
+
+    /// 饮水记录变化时同步刷新正在展示的全屏强弹窗与悬浮卡状态数字。
+    func refreshStatus() {
+        guard let status = statusTextProvider?() else { return }
+        for (windowID, viewModel) in fullScreenViewModels where viewModel.request.taskID == TaskIDs.water {
+            guard fullScreenWindows[windowID] != nil else { continue }
+            viewModel.statusText = status
+        }
+        floatingCardView?.updateStatus(status)
     }
 
     func dismissFullScreen(windowID: WindowID) {

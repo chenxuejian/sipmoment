@@ -336,12 +336,15 @@ final class AppContainer {
             let previous = day.previousDay(in: self.calendar)
             self.progressService.recomputeSummary(for: previous)
             self.stateStore.setDay(day)
+            // 显式归零当日进度并发布空快照，防止旧快照残留到新一天
+            self.progressService.resetForNewDay(day: day)
             self.coordinator.resetDayCounters()
             self.coordinator.refreshCounters(for: day)
             self.coordinator.rebuildDay(day)
             self.pruneOldData(today: day)
             self.backupService.backupIfNeeded(today: day)
             self.model.refreshAll()
+            self.refreshUI()
         }
     }
 
@@ -362,6 +365,12 @@ final class AppContainer {
 
         progressService.badgeMessageProvider = { [weak self] in
             self?.channels.compactMap({ $0 as? MenuBarBadgeChannel }).first?.lastBadgeMessage
+        }
+
+        overlayController.statusTextProvider = { [weak self] in
+            guard let self = self else { return "" }
+            let s = self.progressService.snapshot
+            return WaterCopy.statusLine(drankMl: s.drankMl, expectedMl: s.expectedMl, goalMl: s.goalMl)
         }
     }
 
@@ -556,6 +565,7 @@ final class AppContainer {
     func refreshUI() {
         progressService.refresh()
         model.progress = progressService.snapshot
+        overlayController.refreshStatus()
         refreshMenuBar()
     }
 

@@ -10,7 +10,7 @@ enum WorkScheduleTests {
                 try expectEqual(s.lunchStartMinute, 720, "12:00 = 720")
                 try expectEqual(s.afternoonStartMinute, 810, "13:30 = 810")
                 try expectEqual(s.endMinute, 1080, "18:00 = 1080")
-                try expectEqual(s.intervalMinutes, 60, "默认间隔 60")
+                try expectEqual(s.intervalMinutes, 30, "默认间隔 30")
             },
             TestCase(name: "totalActiveMinutes 默认 480") {
                 let s = WorkSchedule.default

@@ -12,7 +12,7 @@ enum AppSettingsTests {
                 try expectEqual(s.goal.dailyGoalMl, 2000)
                 try expectEqual(s.goal.cupCapacityMl, 1000)
                 try expectEqual(s.goal.markMl, 850)
-                try expectEqual(s.goal.quickAddMl, [50, 100, 250, 500])
+                try expectEqual(s.goal.quickAddMl, [250])
             },
             TestCase(name: "默认提醒设置") {
                 let r = AppSettings.default.reminder
@@ -51,7 +51,8 @@ enum AppSettingsTests {
                 try expectEqual(s.schedule.lunchStartMinute, 720)
                 try expectEqual(s.schedule.afternoonStartMinute, 810)
                 try expectEqual(s.schedule.endMinute, 1080)
-                try expectEqual(s.schedule.intervalMinutes, 60)
+                try expectEqual(s.schedule.intervalMinutes, 30)
+                try expectEqual(s.reminder.taskConfigs[TaskIDs.water]?.intervalMinutes, 30)
             },
             TestCase(name: "strictMode 计算属性 get/set") {
                 var s = AppSettings.default

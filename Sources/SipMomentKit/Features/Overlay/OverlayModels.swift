@@ -26,6 +26,13 @@ final class BreakViewModel: NSObject {
         }
     }
 
+    /// 实时状态行（来自当前当日实际饮水记录）；变更时通知全屏视图调用 `refreshUI()`。
+    var statusText: String? = nil {
+        didSet {
+            if oldValue != statusText { notifyChange() }
+        }
+    }
+
     var onConfirm: (() -> Void)?
     var onSnooze: (() -> Void)?
     var onSkip: (() -> Void)?

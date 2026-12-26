@@ -29,13 +29,13 @@ enum WellnessTaskTests {
                 try expectEqual(task.id, TaskIDs.water)
                 try expectEqual(task.displayName, "饮水")
             },
-            TestCase(name: "WaterTask checkpoints 默认 10 个且与 CheckpointGenerator 一致") {
+            TestCase(name: "WaterTask checkpoints 默认 30 分钟间隔且与 CheckpointGenerator 一致") {
                 let task = WaterTask()
                 let cps = task.checkpoints(for: day, schedule: .default, settings: .default, calendar: cal)
                 let expected = CheckpointGenerator.checkpoints(
-                    for: day, schedule: .default, interval: 60,
+                    for: day, schedule: .default, interval: 30,
                     taskID: TaskIDs.water, calendar: cal)
-                try expectEqual(cps.count, 10)
+                try expectEqual(cps.count, 17)
                 try expectEqual(cps, expected)
                 try expect(cps.allSatisfy { $0.taskID == TaskIDs.water }, "taskID 均应为 water")
             },

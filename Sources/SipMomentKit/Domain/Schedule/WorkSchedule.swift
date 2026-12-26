@@ -31,13 +31,13 @@ public struct WorkSchedule: Codable, Equatable, Sendable {
     public var lunchStartMinute: Int     // 720  (12:00)
     public var afternoonStartMinute: Int // 810  (13:30)
     public var endMinute: Int            // 1080 (18:00)
-    public var intervalMinutes: Int      // 60   (15...240)
+    public var intervalMinutes: Int      // 30   (15...240)
 
     public init(startMinute: Int = 510,
          lunchStartMinute: Int = 720,
          afternoonStartMinute: Int = 810,
          endMinute: Int = 1080,
-         intervalMinutes: Int = 60) {
+         intervalMinutes: Int = 30) {
         self.startMinute = startMinute
         self.lunchStartMinute = lunchStartMinute
         self.afternoonStartMinute = afternoonStartMinute

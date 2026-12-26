@@ -37,6 +37,7 @@ runner.add(AppPathsTests.suite)
 runner.add(ReminderCountdownTests.suite)
 runner.add(AppearanceModeTests.suite)
 runner.add(IdleRegressionTests.suite)
+runner.add(WaterReminderAdjustmentsTests.suite)
 
 let success = runner.run()
 exit(success ? 0 : 1)

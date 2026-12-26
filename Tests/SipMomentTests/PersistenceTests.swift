@@ -600,7 +600,7 @@ enum PersistenceTests {
                     threw = errors[.interval] != nil
                 }
                 try expect(threw, "interval=5 应报 interval 错误")
-                try expectEqual(store.settings.schedule.intervalMinutes, 60, "缓存不变")
+                try expectEqual(store.settings.schedule.intervalMinutes, 30, "缓存不变")
             },
 
             TestCase(name: "SettingsStore - updateUnvalidated 跳过校验并持久化") {

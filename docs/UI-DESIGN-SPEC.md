@@ -667,3 +667,19 @@
 - **收起后台联动**：`collapseToBackground()` 同步关闭打赏窗口。
 - **README**：在末尾「支持作者」小节以并排表格嵌入 `docs/donate/wechat.jpg`、`docs/donate/alipay.jpg` 两张相对路径图片，位置靠后、不占据首屏。
 - 走查：`SIPMOMENT_DEBUG_OPEN=donate` 调试入口；`ui-snapshot.sh` 场景扩至 11 个（含 donate），浅色/深色均存活。
+
+---
+
+## 16. 落地记录（v2.7）：饮水节奏与跨天统计校正
+
+### 目标与规格
+用户要求：跨天重新开始提醒时自动清零当日喝水量与次数（历史页保留旧日期数据）；全屏强弹窗显示数字与实际记录一致；一键快捷加水仅保留 250 ml；默认提醒间隔缩短为 30 分钟（并在设置中提供 40 分钟档）。
+
+### 实现
+- **跨天归零**：`ProgressService.resetForNewDay(day:)` 先发布空快照再按当日记录重算；`AppContainer.onDayRollover` 与 `catchUpDayRolloverIfNeeded` 共用该路径并同步 `stateStore` / `coordinator` / `model` / 遮罩状态。`ProgressService.refresh()` 校验 `stateStore.currentDay == today`，未跨天时禁止昨日检查点与统计泄漏；不删除旧日期 `intake_entries`，历史页不受影响。
+- **全屏状态一致**：`WaterCopy.statusLine(drankMl:expectedMl:goalMl:)` 为唯一状态文案纯函数（`已喝 X / Y ml · 还差 Z ml · 今天 P%`）。`ReminderStateMachine` 升级与 `WaterTask.fullScreenCopy` 均以当前 `ctx.drankMl` 生成 `detail`；`OverlayWindowController.statusTextProvider` 读 `ProgressService.snapshot`，在弹窗呈现与 `refreshUI()` 时驱动 `BreakViewModel.statusText` → `FullScreenBreakView.refreshUI()` 实时刷新（悬浮卡同步 `updateStatus`）。`confirmButtonTitle` 仍为动作文案「我喝了 250 ml」。
+- **快捷容量与间隔**：`GoalSettings.quickAddMl` 默认 `[250]`，`SettingsValidator` 仅允许 `[250]`，设置页 `.quickAdd` 单一「250 ml」选项，Popover 仅显示 `+250 ml`（自定义输入保留）；`WorkSchedule.default.intervalMinutes` 与 `TaskReminderConfig.defaults()[water].intervalMinutes` 均为 30，设置页 `.interval` 提供 `[30, 40, 45, 60, 90, 120]`；「节奏」与「健康提醒」两个饮水间隔入口双向同步，确保检查点生成一致。
+- **一次性迁移**：`GeneralSettings.settingsVersion` 标记（旧 JSON 缺省解码为 0）；`SettingsStore` 首次加载旧配置时把仍为旧默认 60 的 `schedule.intervalMinutes` 与 `taskConfigs[water].intervalMinutes` 迁到 30，并将 `quickAddMl` 归一为 `[250]`；用户后续主动选择的间隔（含 60）不再被改写。
+
+### 验证
+353 用例 / 31 套件全通过（新增 `WaterReminderAdjustments` 14 用例，并更新因默认值变化而调整的既有断言）；`assert-no-network.sh` ALL PASS。

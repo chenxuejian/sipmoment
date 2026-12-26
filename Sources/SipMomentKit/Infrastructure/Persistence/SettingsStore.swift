@@ -16,9 +16,13 @@ public final class SettingsStore {
         case pause
     }
 
+    /// 一次性配置迁移版本：2 = 默认饮水间隔 30 分钟 + 快捷容量 [250]。
+    private static let currentMigrationVersion = 2
+
     public init(database: Database) {
         self.db = database
         self.cached = SettingsStore.load(from: database)
+        migrateLegacyWaterDefaultsIfNeeded()
     }
 
     // MARK: 读
@@ -121,7 +125,64 @@ public final class SettingsStore {
         if settings.quiet.meetingWhitelist.isEmpty {
             settings.quiet.meetingWhitelist = QuietSettings.fallbackWhitelist
         }
+        // 快捷容量收敛为唯一 250 ml：旧持久化配置（如 [50,100,250,500]）读时即归一。
+        settings.goal.quickAddMl = [250]
         return settings
+    }
+
+    // MARK: 一次性配置迁移
+
+    /// 将旧默认的 60 分钟饮水间隔迁移到 30 分钟并打版本标记。
+    /// 标记写入后不再改写，避免把用户之后主动选择的 60 分钟再次改掉。
+    private func migrateLegacyWaterDefaultsIfNeeded() {
+        let hasPersistedRows = (try? db.query(
+            "SELECT 1 AS hit FROM settings WHERE key IN ('schedule', 'goal', 'reminder') LIMIT 1;"
+        ))?.isEmpty == false
+        let hasGeneralRow = (try? db.query(
+            "SELECT 1 AS hit FROM settings WHERE key = ?;", [.text(Key.general.rawValue)]
+        ))?.isEmpty == false
+        // 旧库若只有部分分组行而缺 general，同样视为需要迁移
+        let needsMigration = cached.general.settingsVersion < Self.currentMigrationVersion
+            || (hasPersistedRows && !hasGeneralRow)
+        guard needsMigration else { return }
+
+        var migrated = cached
+        if hasPersistedRows {
+            if migrated.schedule.intervalMinutes == 60 {
+                migrated.schedule.intervalMinutes = 30
+            }
+            if var water = migrated.reminder.taskConfigs[TaskIDs.water], water.intervalMinutes == 60 {
+                water.intervalMinutes = 30
+                migrated.reminder.taskConfigs[TaskIDs.water] = water
+            }
+        }
+        migrated.goal.quickAddMl = [250]
+        migrated.general.settingsVersion = Self.currentMigrationVersion
+
+        let now = ISODate.string(from: Date())
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        do {
+            try db.transaction {
+                func write<T: Encodable>(_ key: Key, _ value: T) throws {
+                    let json = String(decoding: try encoder.encode(value), as: UTF8.self)
+                    try db.run("""
+                    INSERT INTO settings (key, value_json, updated_at_utc) VALUES (?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json,
+                                                   updated_at_utc = excluded.updated_at_utc;
+                    """, [.text(key.rawValue), .text(json), .text(now)])
+                }
+                if hasPersistedRows {
+                    try write(.schedule, migrated.schedule)
+                    try write(.goal, migrated.goal)
+                    try write(.reminder, migrated.reminder)
+                }
+                try write(.general, migrated.general)
+            }
+            cached = migrated
+        } catch {
+            cached = migrated
+        }
     }
 }
 

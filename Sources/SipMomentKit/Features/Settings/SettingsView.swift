@@ -70,10 +70,6 @@ final class SettingsView: NSViewController {
         return ChoiceOption(title: text, value: text)
     }
 
-    private static func options(_ pairs: [(String, String)]) -> [ChoiceOption] {
-        pairs.map { ChoiceOption(title: $0.0, value: $0.1) }
-    }
-
     private static func numberOptions(_ values: [Int], unit: String) -> [ChoiceOption] {
         values.map { ChoiceOption(title: "\($0) \(unit)", value: String($0)) }
     }
@@ -83,15 +79,10 @@ final class SettingsView: NSViewController {
         for key in [ChoiceKey.scheduleStart, .scheduleLunchStart, .scheduleAfternoonStart, .scheduleEnd] {
             table[key] = timeOptions
         }
-        table[.interval] = numberOptions([30, 45, 60, 90, 120], unit: "分钟")
+        table[.interval] = numberOptions([30, 40, 45, 60, 90, 120], unit: "分钟")
         table[.dailyGoalMl] = numberOptions([1500, 1800, 2000, 2500, 3000], unit: "ml")
         table[.cupCapacityMl] = numberOptions([200, 250, 300, 500, 750, 1000], unit: "ml")
-        table[.quickAdd] = options([
-            ("50, 100, 250, 500（推荐）", "50,100,250,500"),
-            ("100, 200, 300, 500", "100,200,300,500"),
-            ("100, 250, 500", "100,250,500"),
-            ("150, 300, 450", "150,300,450"),
-        ])
+        table[.quickAdd] = [ChoiceOption(title: "250 ml", value: "250")]
         table[.snoozeMinutes] = numberOptions([5, 10, 15, 30], unit: "分钟")
         table[.snoozeLimit] = numberOptions([1, 2, 3, 5], unit: "次")
         table[.escalationDelaySeconds] = numberOptions([30, 60, 120, 180], unit: "秒")
@@ -342,7 +333,7 @@ final class SettingsView: NSViewController {
         case .standUpDuration: return String(draft.reminder.standUpDurationSeconds)
         case .strongPopupMinInterval: return String(draft.reminder.strongPopupMinIntervalMinutes)
         case .taskInterval(let taskID):
-            return String(draft.reminder.taskConfigs[taskID]?.intervalMinutes ?? 60)
+            return String(draft.reminder.taskConfigs[taskID]?.intervalMinutes ?? 30)
         }
     }
 
@@ -588,7 +579,14 @@ final class SettingsView: NSViewController {
         case .scheduleEnd:
             if let minute = MinuteOfDay(hhmm: value) { draft.schedule.endMinute = minute.value }
         case .interval:
-            if let v = Int(value) { draft.schedule.intervalMinutes = v }
+            if let v = Int(value) {
+                draft.schedule.intervalMinutes = v
+                // 两个饮水间隔入口（节奏 Tab / 健康提醒 Tab）保持同源，避免检查点生成与展示漂移
+                if var water = draft.reminder.taskConfigs[TaskIDs.water] {
+                    water.intervalMinutes = v
+                    draft.reminder.taskConfigs[TaskIDs.water] = water
+                }
+            }
         case .dailyGoalMl:
             if let v = Int(value) { draft.goal.dailyGoalMl = v }
         case .cupCapacityMl:
@@ -598,8 +596,7 @@ final class SettingsView: NSViewController {
                 markInfoLabel?.stringValue = "\(draft.goal.markMl) ml（杯容量 85%）"
             }
         case .quickAdd:
-            let values = value.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            if !values.isEmpty { draft.goal.quickAddMl = values }
+            draft.goal.quickAddMl = [250]
         case .snoozeMinutes:
             if let v = Int(value) { draft.reminder.snoozeMinutes = v }
         case .snoozeLimit:
@@ -624,6 +621,7 @@ final class SettingsView: NSViewController {
             if let v = Int(value), var config = draft.reminder.taskConfigs[taskID] {
                 config.intervalMinutes = v
                 draft.reminder.taskConfigs[taskID] = config
+                if taskID == TaskIDs.water { draft.schedule.intervalMinutes = v }
             }
         }
     }

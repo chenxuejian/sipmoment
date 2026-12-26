@@ -71,7 +71,7 @@ public struct TaskReminderConfig: Codable, Equatable, Sendable {
     /// 默认只开启 A 级 3 类强弹窗（喝水 / 护眼 / 起身），其余默认关闭、可按需开启。
     public static func defaults() -> [TaskID: TaskReminderConfig] {
         [
-            TaskIDs.water: TaskReminderConfig(enabled: true, intervalMinutes: 60, tier: .strong, strongPopup: true),
+            TaskIDs.water: TaskReminderConfig(enabled: true, intervalMinutes: 30, tier: .strong, strongPopup: true),
             TaskIDs.eyeRest: TaskReminderConfig(enabled: true, intervalMinutes: 20, tier: .strong, strongPopup: true),
             TaskIDs.standUp: TaskReminderConfig(enabled: true, intervalMinutes: 60, tier: .strong, strongPopup: true),
             TaskIDs.stretch: TaskReminderConfig(enabled: false, intervalMinutes: 90, tier: .guided, strongPopup: false),
@@ -91,7 +91,7 @@ public struct GoalSettings: Codable, Equatable, Sendable {
     public var dailyGoalMl: Int = 2000
     public var cupCapacityMl: Int = 1000
     public var markMl: Int = 850
-    public var quickAddMl: [Int] = [50, 100, 250, 500]
+    public var quickAddMl: [Int] = [250]
 
     public init() {}
 
@@ -252,11 +252,13 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
     public var retentionDays: Int = 0
     /// 界面外观模式（跟随系统 / 明亮 / 暗黑），默认跟随系统
     public var appearanceMode: AppearanceMode = .system
+    /// 一次性配置迁移版本（旧 JSON 缺省解码为 0；2 = 30 分钟默认间隔 + 250 ml 快捷容量）
+    public var settingsVersion: Int = 2
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case showDockIcon, launchAtLogin, onboardingCompleted, retentionDays, appearanceMode
+        case showDockIcon, launchAtLogin, onboardingCompleted, retentionDays, appearanceMode, settingsVersion
     }
 
     public init(from decoder: Decoder) throws {
@@ -267,6 +269,8 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
         onboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted) ?? d.onboardingCompleted
         retentionDays = try c.decodeIfPresent(Int.self, forKey: .retentionDays) ?? d.retentionDays
         appearanceMode = try c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode) ?? d.appearanceMode
+        // 旧版 JSON 缺字段时记 0，由 SettingsStore 执行一次配置迁移
+        settingsVersion = try c.decodeIfPresent(Int.self, forKey: .settingsVersion) ?? 0
     }
 }
 
@@ -416,10 +420,8 @@ public enum SettingsValidator {
         if !(goal.markMl > 50 && goal.markMl < goal.cupCapacityMl) {
             errors[.markMl] = "刻度必须大于 50 且小于杯容量"
         }
-        if goal.quickAddMl.isEmpty || goal.quickAddMl.count > 8 {
-            errors[.quickAdd] = "快捷按钮数值需为 1–8 个"
-        } else if goal.quickAddMl.contains(where: { !(1...2000).contains($0) }) {
-            errors[.quickAdd] = "快捷按钮数值必须在 1–2000 ml 之间"
+        if goal.quickAddMl != [250] {
+            errors[.quickAdd] = "快捷加水仅支持 250 ml"
         }
 
         // 提醒
