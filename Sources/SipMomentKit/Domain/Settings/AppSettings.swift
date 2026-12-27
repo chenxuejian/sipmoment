@@ -58,7 +58,7 @@ public struct TaskReminderConfig: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var intervalMinutes: Int
     public var tier: ReminderTier
-    /// 是否参与全屏强弹窗（仅 tier == .strong 的任务有意义）
+    /// 单条提醒的「全屏强弹窗」开关（未开启时使用默认提醒方式：系统通知 / 悬浮卡）
     public var strongPopup: Bool
 
     public init(enabled: Bool, intervalMinutes: Int, tier: ReminderTier, strongPopup: Bool) {
@@ -67,6 +67,27 @@ public struct TaskReminderConfig: Codable, Equatable, Sendable {
         self.tier = tier
         self.strongPopup = strongPopup
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, intervalMinutes, tier, strongPopup
+    }
+
+    // 向后兼容：旧版 JSON 缺少 strongPopup 时回落 false（默认提醒方式），
+    // 避免单个字段缺失导致整组 taskConfigs 解码失败而重置设置。
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        intervalMinutes = try c.decodeIfPresent(Int.self, forKey: .intervalMinutes) ?? 60
+        tier = try c.decodeIfPresent(ReminderTier.self, forKey: .tier) ?? .guided
+        strongPopup = try c.decodeIfPresent(Bool.self, forKey: .strongPopup) ?? false
+    }
+
+    /// 12 类提醒的稳定展示顺序（用于派生 `strongPopupTaskIDs` 等列表，避免字典遍历顺序不稳定）。
+    public static let defaultOrder: [TaskID] = [
+        TaskIDs.water, TaskIDs.eyeRest, TaskIDs.standUp, TaskIDs.stretch,
+        TaskIDs.posture, TaskIDs.breathing, TaskIDs.microBreak, TaskIDs.pomodoro,
+        TaskIDs.bedtime, TaskIDs.screenTime, TaskIDs.sunlight, TaskIDs.pelvicFloor
+    ]
 
     /// 默认只开启 A 级 3 类强弹窗（喝水 / 护眼 / 起身），其余默认关闭、可按需开启。
     public static func defaults() -> [TaskID: TaskReminderConfig] {
@@ -91,7 +112,7 @@ public struct GoalSettings: Codable, Equatable, Sendable {
     public var dailyGoalMl: Int = 2000
     public var cupCapacityMl: Int = 1000
     public var markMl: Int = 850
-    public var quickAddMl: [Int] = [250]
+    public var quickAddMl: [Int] = ReminderConstants.quickAddAmounts
 
     public init() {}
 
@@ -133,20 +154,39 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
 
     // MARK: v2：健康提醒（A/B/C 分层 + 强弹窗限流 + 一键静默）
 
-    /// 全屏强弹窗总开关（默认开启，仅对 A 级任务生效）
+    /// 全屏强弹窗总开关（默认开启；关闭后所有提醒均使用默认提醒方式）
     public var strongPopupsEnabled: Bool = true
     /// 两次全屏强弹窗之间的跨任务最小间隔（20–45 分钟）
     public var strongPopupMinIntervalMinutes: Int = 30
-    /// 允许全屏强弹窗的任务（默认只开 2–3 类：喝水 / 起身 / 护眼）
-    public var strongPopupTaskIDs: [TaskID] = [TaskIDs.water, TaskIDs.standUp, TaskIDs.eyeRest]
     /// 一键静默截止时刻（nil 或已过期表示未静默）
     public var silenceAllUntil: Date? = nil
     /// 会议 / 演示时自动抑制提醒
     public var suppressDuringMeetings: Bool = true
     /// 专注会话 / 专注类应用前台时自动抑制强弹窗
     public var suppressDuringFocus: Bool = true
-    /// 12 类健康提醒的独立配置
+    /// 12 类健康提醒的独立配置（含每条提醒的 `strongPopup` 开关，为唯一事实源）
     public var taskConfigs: [TaskID: TaskReminderConfig] = TaskReminderConfig.defaults()
+
+    /// 允许全屏强弹窗的任务（由 `taskConfigs[id].strongPopup` 派生）。
+    /// setter 会同步回写每条提醒配置，保证两处状态不会漂移。
+    public var strongPopupTaskIDs: [TaskID] {
+        get {
+            TaskReminderConfig.defaultOrder.filter { taskConfigs[$0]?.strongPopup ?? false }
+        }
+        set {
+            let enabled = Set(newValue)
+            for (taskID, var config) in taskConfigs {
+                config.strongPopup = enabled.contains(taskID)
+                taskConfigs[taskID] = config
+            }
+        }
+    }
+
+    /// 该任务当前是否按「全屏强弹窗」生效（总开关开启且该条提醒开关开启）。
+    /// 未开启时使用默认提醒方式（系统通知 / 悬浮卡）。
+    public func isStrongPopupEnabled(for taskID: TaskID) -> Bool {
+        strongPopupsEnabled && (taskConfigs[taskID]?.strongPopup ?? false)
+    }
 
     public init() {}
 
@@ -185,14 +225,52 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         floatingCardSuppressHours = try c.decodeIfPresent(Int.self, forKey: .floatingCardSuppressHours) ?? d.floatingCardSuppressHours
         strongPopupsEnabled = try c.decodeIfPresent(Bool.self, forKey: .strongPopupsEnabled) ?? d.strongPopupsEnabled
         strongPopupMinIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .strongPopupMinIntervalMinutes) ?? d.strongPopupMinIntervalMinutes
-        strongPopupTaskIDs = try c.decodeIfPresent([TaskID].self, forKey: .strongPopupTaskIDs) ?? d.strongPopupTaskIDs
         silenceAllUntil = try c.decodeIfPresent(Date.self, forKey: .silenceAllUntil)
         suppressDuringMeetings = try c.decodeIfPresent(Bool.self, forKey: .suppressDuringMeetings) ?? d.suppressDuringMeetings
         suppressDuringFocus = try c.decodeIfPresent(Bool.self, forKey: .suppressDuringFocus) ?? d.suppressDuringFocus
         let decodedConfigs = try c.decodeIfPresent([TaskID: TaskReminderConfig].self, forKey: .taskConfigs) ?? [:]
         var merged = TaskReminderConfig.defaults()
         for (key, value) in decodedConfigs { merged[key] = value }
+        // 旧版 JSON 以 strongPopupTaskIDs 为权威（且 taskConfigs 内可能缺少 strongPopup 字段）：
+        // 存在该字段时覆盖回 taskConfigs，统一以 taskConfigs[id].strongPopup 为唯一事实源。
+        if let legacyIDs = try c.decodeIfPresent([TaskID].self, forKey: .strongPopupTaskIDs) {
+            let enabled = Set(legacyIDs)
+            for (taskID, var config) in merged {
+                config.strongPopup = enabled.contains(taskID)
+                merged[taskID] = config
+            }
+        }
         taskConfigs = merged
+    }
+
+    // strongPopupTaskIDs 为计算属性，需显式编码以保持导出/备份 JSON 的向后兼容。
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(style, forKey: .style)
+        try c.encode(snoozeMinutes, forKey: .snoozeMinutes)
+        try c.encode(snoozeLimit, forKey: .snoozeLimit)
+        try c.encode(mergeEnabled, forKey: .mergeEnabled)
+        try c.encode(soundEnabled, forKey: .soundEnabled)
+        try c.encode(soundName, forKey: .soundName)
+        try c.encode(floatingCardEnabled, forKey: .floatingCardEnabled)
+        try c.encode(preNoticeEnabled, forKey: .preNoticeEnabled)
+        try c.encode(escalationDelaySeconds, forKey: .escalationDelaySeconds)
+        try c.encode(strictDailyCap, forKey: .strictDailyCap)
+        try c.encodeIfPresent(strictModeDegradedUntil, forKey: .strictModeDegradedUntil)
+        try c.encode(eyeRestEnabled, forKey: .eyeRestEnabled)
+        try c.encode(eyeRestIntervalMinutes, forKey: .eyeRestIntervalMinutes)
+        try c.encode(eyeRestDurationSeconds, forKey: .eyeRestDurationSeconds)
+        try c.encode(standUpEnabled, forKey: .standUpEnabled)
+        try c.encode(standUpIntervalMinutes, forKey: .standUpIntervalMinutes)
+        try c.encode(standUpDurationSeconds, forKey: .standUpDurationSeconds)
+        try c.encode(floatingCardSuppressHours, forKey: .floatingCardSuppressHours)
+        try c.encode(strongPopupsEnabled, forKey: .strongPopupsEnabled)
+        try c.encode(strongPopupMinIntervalMinutes, forKey: .strongPopupMinIntervalMinutes)
+        try c.encode(strongPopupTaskIDs, forKey: .strongPopupTaskIDs)
+        try c.encodeIfPresent(silenceAllUntil, forKey: .silenceAllUntil)
+        try c.encode(suppressDuringMeetings, forKey: .suppressDuringMeetings)
+        try c.encode(suppressDuringFocus, forKey: .suppressDuringFocus)
+        try c.encode(taskConfigs, forKey: .taskConfigs)
     }
 }
 
@@ -252,8 +330,8 @@ public struct GeneralSettings: Codable, Equatable, Sendable {
     public var retentionDays: Int = 0
     /// 界面外观模式（跟随系统 / 明亮 / 暗黑），默认跟随系统
     public var appearanceMode: AppearanceMode = .system
-    /// 一次性配置迁移版本（旧 JSON 缺省解码为 0；2 = 30 分钟默认间隔 + 250 ml 快捷容量）
-    public var settingsVersion: Int = 2
+    /// 一次性配置迁移版本（旧 JSON 缺省解码为 0；3 = 30 分钟默认间隔 + 30/50/100 ml 三档快捷容量）
+    public var settingsVersion: Int = 3
 
     public init() {}
 
@@ -420,8 +498,8 @@ public enum SettingsValidator {
         if !(goal.markMl > 50 && goal.markMl < goal.cupCapacityMl) {
             errors[.markMl] = "刻度必须大于 50 且小于杯容量"
         }
-        if goal.quickAddMl != [250] {
-            errors[.quickAdd] = "快捷加水仅支持 250 ml"
+        if goal.quickAddMl != ReminderConstants.quickAddAmounts {
+            errors[.quickAdd] = "快捷加水为 30 / 50 / 100 ml"
         }
 
         // 提醒

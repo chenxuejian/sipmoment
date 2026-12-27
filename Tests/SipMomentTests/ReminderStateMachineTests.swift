@@ -453,7 +453,8 @@ enum ReminderStateMachineTests {
                 try expectEqual(req.taskID, TaskIDs.water)
                 try expectEqual(req.countdownSeconds, 10)
                 try expectEqual(req.unlockableAt, expectedUnlockable)
-                try expectEqual(req.confirmAmountMl, 250)
+                try expectEqual(req.confirmAmountMl, 30)
+                try expectEqual(req.quickAddMlOptions, [30, 50, 100])
                 try expectEqual(req.snoozeMinutes, 10)
                 try expect(result.effects.contains(.noteStrictEscalation), "应记录严格模式升级")
                 try expect(cancelledKeys(result.effects).contains(WakeupKey.window(cp.id)),

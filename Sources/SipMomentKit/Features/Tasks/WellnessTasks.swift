@@ -2,9 +2,9 @@ import Foundation
 
 // MARK: - 内置任务（A 级：饮水 / 护眼 / 起身；默认开启全屏强弹窗）
 
+/// 单条提醒是否按「全屏强弹窗」生效：总开关开启且该任务自身的 `strongPopup` 开关开启。
 private func strongPopupEnabled(for taskID: TaskID, settings: AppSettings) -> Bool {
-    settings.reminder.strongPopupsEnabled
-        && settings.reminder.strongPopupTaskIDs.contains(taskID)
+    settings.reminder.isStrongPopupEnabled(for: taskID)
 }
 
 /// P0：饮水任务。
@@ -53,7 +53,8 @@ public final class WaterTask: WellnessTask {
             detail: WaterCopy.statusLine(drankMl: context.drankMl,
                                          expectedMl: context.expectedMl,
                                          goalMl: goal),
-            confirmButtonTitle: "我喝了 \(ReminderConstants.quickActionAmountMl) ml",
+            // 三档模式下不显示单一确认按钮；此文案仅作回退兜底，使用第一档统一标题（+30 ml）
+            confirmButtonTitle: ReminderConstants.quickAddTitle(ReminderConstants.quickAddAmounts[0]),
             shouldLogWater: true,
             countdownSeconds: Int(ReminderConstants.strictUnlockDelaySeconds)
         )
@@ -196,8 +197,9 @@ public struct WellnessTaskSpec: Sendable {
     }
 }
 
-/// B/C 级任务通用实现：读取 `settings.reminder.taskConfigs[id]` 的开关与间隔，
-/// 不参与全屏强弹窗（仅系统通知 / 悬浮卡 / 角标），新增提醒类型只需继承并覆盖 `spec`。
+/// B/C 级任务通用实现：读取 `settings.reminder.taskConfigs[id]` 的开关、间隔与「全屏强弹窗」开关。
+/// 默认不开启全屏强弹窗（使用系统通知 / 悬浮卡 / 角标等默认提醒方式），
+/// 单条提醒可在设置中独立开启「全屏强弹窗」；新增提醒类型只需继承并覆盖 `spec`。
 public class ConfigurableWellnessTask: WellnessTask {
 
     public init() {}
@@ -224,17 +226,27 @@ public class ConfigurableWellnessTask: WellnessTask {
     }
 
     public func policy(for checkpoint: Checkpoint, context: TaskContext) -> CheckpointPolicy {
-        CheckpointPolicy(allowsEscalation: false,
-                         mergePriority: spec.mergePriority,
-                         mergeWindowSeconds: 90,
-                         requiresShortfallGate: false,
-                         maxPerDay: nil,
-                         strongPopup: false,
-                         fullScreenCopy: nil)
+        let strong = strongPopupEnabled(for: spec.id, settings: context.settings)
+        return CheckpointPolicy(allowsEscalation: false,
+                                mergePriority: spec.mergePriority,
+                                mergeWindowSeconds: 90,
+                                requiresShortfallGate: false,
+                                maxPerDay: nil,
+                                strongPopup: strong,
+                                fullScreenCopy: strong ? fullScreenCopy(for: checkpoint, context: context) : nil)
     }
 
     public func copy(for checkpoint: Checkpoint, context: TaskContext) -> NotificationCopy {
         NotificationCopy(title: spec.title, body: spec.body)
+    }
+
+    /// 单条提醒开启「全屏强弹窗」后使用该任务自身的标题与说明；确认仅标记完成，不记录饮水量。
+    public func fullScreenCopy(for checkpoint: Checkpoint, context: TaskContext) -> FullScreenCopy? {
+        FullScreenCopy(headline: spec.title,
+                       detail: spec.body,
+                       confirmButtonTitle: "已完成，继续工作",
+                       shouldLogWater: false,
+                       countdownSeconds: Int(ReminderConstants.strictUnlockDelaySeconds))
     }
 
     public func snapshot(context: TaskContext) -> TaskSnapshot? {

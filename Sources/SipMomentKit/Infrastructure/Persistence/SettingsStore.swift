@@ -16,8 +16,8 @@ public final class SettingsStore {
         case pause
     }
 
-    /// 一次性配置迁移版本：2 = 默认饮水间隔 30 分钟 + 快捷容量 [250]。
-    private static let currentMigrationVersion = 2
+    /// 一次性配置迁移版本：2 = 默认饮水间隔 30 分钟；3 = 快捷容量 [30, 50, 100]。
+    private static let currentMigrationVersion = 3
 
     public init(database: Database) {
         self.db = database
@@ -125,15 +125,17 @@ public final class SettingsStore {
         if settings.quiet.meetingWhitelist.isEmpty {
             settings.quiet.meetingWhitelist = QuietSettings.fallbackWhitelist
         }
-        // 快捷容量收敛为唯一 250 ml：旧持久化配置（如 [50,100,250,500]）读时即归一。
-        settings.goal.quickAddMl = [250]
+        // 快捷容量收敛为三档 30/50/100 ml：旧持久化配置（如 [250]）读时即归一。
+        settings.goal.quickAddMl = ReminderConstants.quickAddAmounts
         return settings
     }
 
     // MARK: 一次性配置迁移
 
-    /// 将旧默认的 60 分钟饮水间隔迁移到 30 分钟并打版本标记。
-    /// 标记写入后不再改写，避免把用户之后主动选择的 60 分钟再次改掉。
+    /// v<2 → 2：将旧默认的 60 分钟饮水间隔迁移到 30 分钟；
+    /// 任意旧版本 → 3：将快捷容量归一为 [30, 50, 100] 并打版本标记。
+    /// 间隔迁移严格限定在 `settingsVersion < 2`，避免把 v2 之后用户主动选择的 60 分钟再次改掉；
+    /// 版本标记落库后迁移不再重复执行（幂等）。
     private func migrateLegacyWaterDefaultsIfNeeded() {
         let hasPersistedRows = (try? db.query(
             "SELECT 1 AS hit FROM settings WHERE key IN ('schedule', 'goal', 'reminder') LIMIT 1;"
@@ -141,13 +143,17 @@ public final class SettingsStore {
         let hasGeneralRow = (try? db.query(
             "SELECT 1 AS hit FROM settings WHERE key = ?;", [.text(Key.general.rawValue)]
         ))?.isEmpty == false
+        // 全新空库无需迁移（内存默认即 v3），避免初始化时向 settings 表写入多余行
+        guard hasPersistedRows || hasGeneralRow else { return }
+        // 旧库有分组行但缺 general 行时按版本 0 处理，不可使用新默认 3
+        let storedVersion = hasGeneralRow ? cached.general.settingsVersion : 0
         // 旧库若只有部分分组行而缺 general，同样视为需要迁移
-        let needsMigration = cached.general.settingsVersion < Self.currentMigrationVersion
+        let needsMigration = storedVersion < Self.currentMigrationVersion
             || (hasPersistedRows && !hasGeneralRow)
         guard needsMigration else { return }
 
         var migrated = cached
-        if hasPersistedRows {
+        if hasPersistedRows, storedVersion < 2 {
             if migrated.schedule.intervalMinutes == 60 {
                 migrated.schedule.intervalMinutes = 30
             }
@@ -156,7 +162,7 @@ public final class SettingsStore {
                 migrated.reminder.taskConfigs[TaskIDs.water] = water
             }
         }
-        migrated.goal.quickAddMl = [250]
+        migrated.goal.quickAddMl = ReminderConstants.quickAddAmounts
         migrated.general.settingsVersion = Self.currentMigrationVersion
 
         let now = ISODate.string(from: Date())

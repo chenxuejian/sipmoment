@@ -1,7 +1,7 @@
 import Foundation
 import SipMomentKit
 
-/// 喝水提醒四项调整的回归测试：跨天归零、全屏状态一致、快捷容量 [250]、默认间隔 30 分钟。
+/// 喝水提醒调整的回归测试：跨天归零、全屏状态一致、三档快捷容量 [30, 50, 100]、默认间隔 30 分钟与迁移。
 enum WaterReminderAdjustmentsTests {
     private static let cal = Calendar.sipMoment
     private static let day1 = LocalDate(year: 2024, month: 1, day: 15)
@@ -63,7 +63,8 @@ enum WaterReminderAdjustmentsTests {
     private static func writePersistedLegacySettings(to db: Database,
                                                      interval: Int,
                                                      taskWaterInterval: Int,
-                                                     quickAdd: [Int]) throws {
+                                                     quickAdd: [Int],
+                                                     settingsVersion: Int? = nil) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let now = "2024-01-15T00:00:00Z"
@@ -84,8 +85,14 @@ enum WaterReminderAdjustmentsTests {
         try put("schedule", String(decoding: try encoder.encode(schedule), as: UTF8.self))
         try put("goal", String(decoding: try encoder.encode(goal), as: UTF8.self))
         try put("reminder", String(decoding: try encoder.encode(reminder), as: UTF8.self))
-        // 旧版 general JSON 不含 settingsVersion（模拟已升级用户的持久化配置）
-        try put("general", #"{"showDockIcon":false,"launchAtLogin":false,"onboardingCompleted":true,"retentionDays":0,"appearanceMode":"system"}"#)
+        if let version = settingsVersion {
+            var general = GeneralSettings()
+            general.settingsVersion = version
+            try put("general", String(decoding: try encoder.encode(general), as: UTF8.self))
+        } else {
+            // 旧版 general JSON 不含 settingsVersion（解码为 0）
+            try put("general", #"{"showDockIcon":false,"launchAtLogin":false,"onboardingCompleted":true,"retentionDays":0,"appearanceMode":"system"}"#)
+        }
     }
 
     private static func escalationContext(now: Date, drankMl: Int, staleDetail: String) -> ReduceContext {
@@ -99,7 +106,7 @@ enum WaterReminderAdjustmentsTests {
                                       fullScreenCopy: FullScreenCopy(
                                           headline: "喝口水，休息 10 秒",
                                           detail: staleDetail,
-                                          confirmButtonTitle: "我喝了 250 ml",
+                                          confirmButtonTitle: "+30 ml",
                                           shouldLogWater: true))
         var quiet = QuietContext()
         quiet.now = now
@@ -246,7 +253,9 @@ enum WaterReminderAdjustmentsTests {
                 try expect(request.detail.contains("已喝 750 / 2000 ml"), "展示数字必须来自当前实际记录：\(request.detail)")
                 try expect(request.detail.contains("今天 38%"), "百分比必须与实际记录一致：\(request.detail)")
                 try expect(!request.detail.contains("已喝 0 /"), "不得沿用构造提醒时的旧快照")
-                try expectEqual(request.confirmButtonTitle, "我喝了 250 ml", "确认按钮仍是动作文案")
+                try expectEqual(request.confirmButtonTitle, "+30 ml", "三档模式下回退确认文案为统一第一档标题")
+                try expectEqual(request.quickAddMlOptions, [30, 50, 100])
+                try expectEqual(request.resolvedQuickAddMlOptions, [30, 50, 100])
             },
 
             TestCase(name: "无 fullScreenCopy 时升级仍以当前实际记录生成详细状态") {
@@ -275,24 +284,83 @@ enum WaterReminderAdjustmentsTests {
                                           shortfallMl: 300, isSnoozeResume: false)
                 let copy = try expectNotNil(WaterTask().fullScreenCopy(for: cp, context: context))
                 try expectEqual(copy.detail, "已喝 500 / 2000 ml · 还差 300 ml · 今天 25%")
-                try expectEqual(copy.confirmButtonTitle, "我喝了 250 ml")
+                try expectEqual(copy.confirmButtonTitle, "+30 ml")
+                try expect(!copy.confirmButtonTitle.contains("250"))
             },
 
-            // MARK: - 3. 喝水快捷容量仅 250 ml
+            // MARK: - 3. 喝水快捷容量三档 [30, 50, 100]
 
-            TestCase(name: "默认快捷容量与校验器仅允许 [250]") {
-                try expectEqual(AppSettings.default.goal.quickAddMl, [250])
+            TestCase(name: "默认快捷容量与校验器仅允许 [30,50,100]") {
+                try expectEqual(AppSettings.default.goal.quickAddMl, [30, 50, 100])
+                try expectEqual(GoalSettings().quickAddMl, [30, 50, 100])
                 try expect(SettingsValidator.validate(.default).isEmpty)
-                var s = AppSettings.default
-                s.goal.quickAddMl = [250, 500]
-                _ = try expectNotNil(SettingsValidator.validate(s)[.quickAdd], "多选项应报错")
-                s.goal.quickAddMl = [50, 100, 250, 500]
-                _ = try expectNotNil(SettingsValidator.validate(s)[.quickAdd], "旧组合应报错")
-                s.goal.quickAddMl = []
-                _ = try expectNotNil(SettingsValidator.validate(s)[.quickAdd], "空数组应报错")
+                for invalid in [[250], [250, 500], [30, 50], [50, 30, 100], [30, 50, 100, 250], [50, 100, 250, 500], []] {
+                    var s = AppSettings.default
+                    s.goal.quickAddMl = invalid
+                    let message = try expectNotNil(SettingsValidator.validate(s)[.quickAdd],
+                                                  "\(invalid) 应报错")
+                    try expectEqual(message, "快捷加水为 30 / 50 / 100 ml")
+                }
             },
 
-            TestCase(name: "旧持久化 quickAddMl 归一化为 [250]") {
+            TestCase(name: "三处共用档位常量与按钮标题统一为 +30/+50/+100 ml 且不含 250") {
+                let amounts = ReminderConstants.quickAddAmounts
+                try expectEqual(amounts, [30, 50, 100])
+                let titles = amounts.map(ReminderConstants.quickAddTitle)
+                try expectEqual(titles, ["+30 ml", "+50 ml", "+100 ml"])
+                for title in titles {
+                    try expect(!title.contains("250"), "App 内快捷按钮不得出现 250：\(title)")
+                }
+            },
+
+            TestCase(name: "全屏喝水请求携带三档配置，非喝水请求不携带容量档位") {
+                let now = cal.date(on: day1, minuteOfDay: 630)
+                // 无 fullScreenCopy 兜底分支同样携带三档
+                var fallbackCtx = escalationContext(now: now, drankMl: 100, staleDetail: "")
+                fallbackCtx.policies[TaskIDs.water]?.fullScreenCopy = nil
+                let fallbackResult = ReminderStateMachine.reduce(
+                    states: ["water-escalate": .notified(deliveryID: "d1", notifiedAt: now, snoozeCount: 0)],
+                    event: .escalationDelayElapsed(checkpointID: "water-escalate"),
+                    ctx: fallbackCtx
+                )
+                let fallbackReq = try expectNotNil(fallbackResult.effects.compactMap { effect -> FullScreenRequest? in
+                    if case .presentFullScreen(let r) = effect { return r }
+                    return nil
+                }.first)
+                try expectEqual(fallbackReq.quickAddMlOptions, [30, 50, 100])
+                try expectEqual(fallbackReq.resolvedQuickAddMlOptions, [30, 50, 100])
+
+                // 非喝水任务（护眼）：quickAddMlOptions 与 resolvedQuickAddMlOptions 均为空，confirmButtonTitle 不变
+                let eyeCp = Checkpoint(id: "eye-escalate", taskID: TaskIDs.eyeRest,
+                                       localDate: day1, at: now.addingTimeInterval(-120),
+                                       kind: .regular, sequence: 0)
+                var eyePolicy = CheckpointPolicy.water
+                eyePolicy.strongPopup = true
+                eyePolicy.allowsEscalation = true
+                eyePolicy.requiresShortfallGate = false
+                eyePolicy.fullScreenCopy = FullScreenCopy(
+                    headline: "看看远处", detail: "放松眼睛 20 秒",
+                    confirmButtonTitle: "已完成，继续工作",
+                    shouldLogWater: false)
+                var eyeCtx = fallbackCtx
+                eyeCtx.checkpoints = [eyeCp]
+                eyeCtx.policies = [TaskIDs.eyeRest: eyePolicy]
+                let eyeResult = ReminderStateMachine.reduce(
+                    states: [eyeCp.id: .notified(deliveryID: "d-eye", notifiedAt: now, snoozeCount: 0)],
+                    event: .escalationDelayElapsed(checkpointID: eyeCp.id),
+                    ctx: eyeCtx
+                )
+                let eyeReq = try expectNotNil(eyeResult.effects.compactMap { effect -> FullScreenRequest? in
+                    if case .presentFullScreen(let r) = effect { return r }
+                    return nil
+                }.first)
+                try expect(eyeReq.quickAddMlOptions.isEmpty)
+                try expect(eyeReq.resolvedQuickAddMlOptions.isEmpty)
+                try expectEqual(eyeReq.confirmButtonTitle, "已完成，继续工作")
+                try expect(!eyeReq.shouldLogWater)
+            },
+
+            TestCase(name: "旧持久化 quickAddMl 归一化为 [30,50,100]") {
                 try MainActor.assumeIsolated {
                     let ctx = try makeContext()
                     defer { try? FileManager.default.removeItem(at: ctx.tmp) }
@@ -300,7 +368,7 @@ enum WaterReminderAdjustmentsTests {
                                                      taskWaterInterval: 30,
                                                      quickAdd: [50, 100, 250, 500])
                     let reopened = SettingsStore(database: ctx.db)
-                    try expectEqual(reopened.settings.goal.quickAddMl, [250])
+                    try expectEqual(reopened.settings.goal.quickAddMl, [30, 50, 100])
                     try expect(SettingsValidator.validate(reopened.settings).isEmpty,
                                "迁移后的配置应通过校验")
                 }
@@ -333,8 +401,8 @@ enum WaterReminderAdjustmentsTests {
                     let migrated = SettingsStore(database: ctx.db)
                     try expectEqual(migrated.settings.schedule.intervalMinutes, 30, "旧默认 60 应迁移为 30")
                     try expectEqual(migrated.settings.reminder.taskConfigs[TaskIDs.water]?.intervalMinutes, 30)
-                    try expectEqual(migrated.settings.goal.quickAddMl, [250])
-                    try expectEqual(migrated.settings.general.settingsVersion, 2)
+                    try expectEqual(migrated.settings.goal.quickAddMl, [30, 50, 100])
+                    try expectEqual(migrated.settings.general.settingsVersion, 3)
 
                     // 用户主动选回 60 分钟后重开，不应被再次改写
                     var userChoice = migrated.settings
@@ -344,6 +412,8 @@ enum WaterReminderAdjustmentsTests {
                     let reopened = SettingsStore(database: ctx.db)
                     try expectEqual(reopened.settings.schedule.intervalMinutes, 60, "迁移只执行一次")
                     try expectEqual(reopened.settings.reminder.taskConfigs[TaskIDs.water]?.intervalMinutes, 60)
+                    try expectEqual(reopened.settings.goal.quickAddMl, [30, 50, 100])
+                    try expectEqual(reopened.settings.general.settingsVersion, 3)
                 }
             },
 
@@ -357,7 +427,39 @@ enum WaterReminderAdjustmentsTests {
                     let migrated = SettingsStore(database: ctx.db)
                     try expectEqual(migrated.settings.schedule.intervalMinutes, 45, "用户自定义 45 不应被改成 30")
                     try expectEqual(migrated.settings.reminder.taskConfigs[TaskIDs.water]?.intervalMinutes, 45)
-                    try expectEqual(migrated.settings.goal.quickAddMl, [250])
+                    try expectEqual(migrated.settings.goal.quickAddMl, [30, 50, 100])
+                }
+            },
+
+            TestCase(name: "v2 库 [250] 迁移到三档且 version=3，用户主动选的 60 分钟间隔不被误改且幂等") {
+                try MainActor.assumeIsolated {
+                    let ctx = try makeContext()
+                    defer { try? FileManager.default.removeItem(at: ctx.tmp) }
+                    try writePersistedLegacySettings(to: ctx.db, interval: 60,
+                                                     taskWaterInterval: 60,
+                                                     quickAdd: [250],
+                                                     settingsVersion: 2)
+                    let migrated = SettingsStore(database: ctx.db)
+                    try expectEqual(migrated.settings.goal.quickAddMl, [30, 50, 100], "v2 的 [250] 必须迁到三档")
+                    try expectEqual(migrated.settings.general.settingsVersion, 3)
+                    try expectEqual(migrated.settings.schedule.intervalMinutes, 60,
+                                   "v2 库中用户主动选的 60 分钟不得被 60→30 迁移改掉")
+                    try expectEqual(migrated.settings.reminder.taskConfigs[TaskIDs.water]?.intervalMinutes, 60)
+
+                    // 持久化落库验证：直接读 DB 原始 JSON 也应为 version=3 与 [30,50,100]
+                    let reopened = SettingsStore(database: ctx.db)
+                    try expectEqual(reopened.settings.goal.quickAddMl, [30, 50, 100])
+                    try expectEqual(reopened.settings.general.settingsVersion, 3)
+                    try expectEqual(reopened.settings.schedule.intervalMinutes, 60)
+
+                    // 迁移后用户调整间隔为 45，再次重开不被反复覆盖
+                    var userChoice = reopened.settings
+                    userChoice.schedule.intervalMinutes = 45
+                    _ = try reopened.update(userChoice)
+                    let thirdOpen = SettingsStore(database: ctx.db)
+                    try expectEqual(thirdOpen.settings.schedule.intervalMinutes, 45)
+                    try expectEqual(thirdOpen.settings.goal.quickAddMl, [30, 50, 100])
+                    try expectEqual(thirdOpen.settings.general.settingsVersion, 3)
                 }
             },
 
@@ -375,13 +477,13 @@ enum WaterReminderAdjustmentsTests {
 
                     let migrated = SettingsStore(database: ctx.db)
                     try expectEqual(migrated.settings.schedule.intervalMinutes, 30, "旧默认 60 应迁移为 30")
-                    try expectEqual(migrated.settings.goal.quickAddMl, [250])
-                    try expectEqual(migrated.settings.general.settingsVersion, 2)
+                    try expectEqual(migrated.settings.goal.quickAddMl, [30, 50, 100])
+                    try expectEqual(migrated.settings.general.settingsVersion, 3)
                     try expect(SettingsValidator.validate(migrated.settings).isEmpty)
 
                     let reopened = SettingsStore(database: ctx.db)
                     try expectEqual(reopened.settings.schedule.intervalMinutes, 30, "重复打开不得再次改写")
-                    try expectEqual(reopened.settings.general.settingsVersion, 2)
+                    try expectEqual(reopened.settings.general.settingsVersion, 3)
                 }
             },
         ])

@@ -35,6 +35,8 @@ final class SettingsView: NSViewController {
     var toggleKinds: [ObjectIdentifier: ToggleKind] = [:]
     /// 健康提醒 Tab 的行容器（关闭时整行降透明度）。
     var wellnessRowContainers: [TaskID: NSView] = [:]
+    /// 健康提醒 Tab 每条提醒的「当前提醒方式」状态胶囊（未启用 / 默认提醒 / 全屏强弹窗）。
+    var wellnessStrongStatusPills: [TaskID: SipPillView] = [:]
 
     /// 高级选项折叠区（默认收起）。
     var advancedDisclosure: SipDisclosureView?
@@ -82,7 +84,7 @@ final class SettingsView: NSViewController {
         table[.interval] = numberOptions([30, 40, 45, 60, 90, 120], unit: "分钟")
         table[.dailyGoalMl] = numberOptions([1500, 1800, 2000, 2500, 3000], unit: "ml")
         table[.cupCapacityMl] = numberOptions([200, 250, 300, 500, 750, 1000], unit: "ml")
-        table[.quickAdd] = [ChoiceOption(title: "250 ml", value: "250")]
+        table[.quickAdd] = [ChoiceOption(title: "30, 50, 100 ml（推荐）", value: "30,50,100")]
         table[.snoozeMinutes] = numberOptions([5, 10, 15, 30], unit: "分钟")
         table[.snoozeLimit] = numberOptions([1, 2, 3, 5], unit: "次")
         table[.escalationDelaySeconds] = numberOptions([30, 60, 120, 180], unit: "秒")
@@ -353,13 +355,14 @@ final class SettingsView: NSViewController {
         checkboxes[.eyeRestEnabled]?.state = draft.reminder.eyeRestEnabled ? .on : .off
         checkboxes[.standUpEnabled]?.state = draft.reminder.standUpEnabled ? .on : .off
 
-        // v2：健康提醒 Tab
+        // v2：健康提醒 Tab（逐条提醒可独立开关「全屏强弹窗」）
         for (taskID, _) in Self.wellnessTaskOrder {
             let cfg = draft.reminder.taskConfigs[taskID]
             checkboxes[.taskEnabled(taskID)]?.state = (cfg?.enabled ?? false) ? .on : .off
-            checkboxes[.taskStrongPopup(taskID)]?.state = draft.reminder.strongPopupTaskIDs.contains(taskID) ? .on : .off
+            checkboxes[.taskStrongPopup(taskID)]?.state = (cfg?.strongPopup ?? false) ? .on : .off
             wellnessRowContainers[taskID]?.alphaValue = (cfg?.enabled ?? false) ? 1.0 : 0.55
         }
+        refreshWellnessStrongStatus()
         checkboxes[.strongPopupsEnabled]?.state = draft.reminder.strongPopupsEnabled ? .on : .off
         checkboxes[.suppressDuringMeetings]?.state = draft.reminder.suppressDuringMeetings ? .on : .off
         checkboxes[.suppressDuringFocus]?.state = draft.reminder.suppressDuringFocus ? .on : .off
@@ -375,6 +378,31 @@ final class SettingsView: NSViewController {
         updateProgressInfo(model.progress)
         updateLaunchAtLoginRow()
         updateNotificationRow()
+    }
+
+    /// 刷新每条提醒的状态胶囊：未启用 / 全屏强弹窗 / 默认提醒（含总开关关闭提示）。
+    private func refreshWellnessStrongStatus() {
+        for (taskID, _) in Self.wellnessTaskOrder {
+            let cfg = draft.reminder.taskConfigs[taskID]
+            let text: String
+            let tint: NSColor
+            if !(cfg?.enabled ?? false) {
+                text = "未启用"
+                tint = SipTheme.Color.textSecondary
+            } else if cfg?.strongPopup ?? false {
+                if draft.reminder.strongPopupsEnabled {
+                    text = "全屏强弹窗"
+                    tint = SipTheme.Color.brand
+                } else {
+                    text = "默认提醒（总开关关）"
+                    tint = SipTheme.Color.warning
+                }
+            } else {
+                text = "默认提醒"
+                tint = SipTheme.Color.textSecondary
+            }
+            wellnessStrongStatusPills[taskID]?.update(text: text, tint: tint)
+        }
     }
 
     private func updatePresetHighlight() {
@@ -524,15 +552,9 @@ final class SettingsView: NSViewController {
                 config.strongPopup = isOn
                 draft.reminder.taskConfigs[taskID] = config
             }
-            if isOn {
-                if !draft.reminder.strongPopupTaskIDs.contains(taskID) {
-                    draft.reminder.strongPopupTaskIDs.append(taskID)
-                }
-            } else {
-                draft.reminder.strongPopupTaskIDs.removeAll { $0 == taskID }
-            }
         }
 
+        refreshWellnessStrongStatus()
         updatePresetHighlight()
         revalidate()
     }
@@ -596,7 +618,9 @@ final class SettingsView: NSViewController {
                 markInfoLabel?.stringValue = "\(draft.goal.markMl) ml（杯容量 85%）"
             }
         case .quickAdd:
-            draft.goal.quickAddMl = [250]
+            let parsed = value.split(separator: ",")
+                .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            draft.goal.quickAddMl = parsed.isEmpty ? ReminderConstants.quickAddAmounts : parsed
         case .snoozeMinutes:
             if let v = Int(value) { draft.reminder.snoozeMinutes = v }
         case .snoozeLimit:

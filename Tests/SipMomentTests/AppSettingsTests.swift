@@ -12,7 +12,7 @@ enum AppSettingsTests {
                 try expectEqual(s.goal.dailyGoalMl, 2000)
                 try expectEqual(s.goal.cupCapacityMl, 1000)
                 try expectEqual(s.goal.markMl, 850)
-                try expectEqual(s.goal.quickAddMl, [250])
+                try expectEqual(s.goal.quickAddMl, [30, 50, 100])
             },
             TestCase(name: "默认提醒设置") {
                 let r = AppSettings.default.reminder

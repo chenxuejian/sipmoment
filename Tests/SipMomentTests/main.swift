@@ -38,6 +38,8 @@ runner.add(ReminderCountdownTests.suite)
 runner.add(AppearanceModeTests.suite)
 runner.add(IdleRegressionTests.suite)
 runner.add(WaterReminderAdjustmentsTests.suite)
+runner.add(OverlayQuickAddTests.suite)
+runner.add(PerTaskStrongPopupTests.suite)
 
 let success = runner.run()
 exit(success ? 0 : 1)

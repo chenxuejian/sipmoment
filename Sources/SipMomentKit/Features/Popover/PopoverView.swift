@@ -710,7 +710,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
             let row = makeHorizontalStack(spacing: SipTheme.Space.s2)
             row.distribution = .fillEqually
             for ml in values[start..<end] {
-                let button = NSButton(title: "+\(ml) ml", target: self, action: #selector(quickAddClicked(_:)))
+                let button = NSButton(title: ReminderConstants.quickAddTitle(ml), target: self, action: #selector(quickAddClicked(_:)))
                 button.bezelStyle = .rounded
                 button.font = SipTheme.Font.subhead
                 button.tag = ml

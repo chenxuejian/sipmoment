@@ -9,18 +9,18 @@
 ## 功能
 
 - **菜单栏图标**：与应用 Logo 一致的青绿渐变圆角方 + 白色水滴 + 明亮进度环，实时显示今日饮水进度与百分比，更醒目、更明亮
-- **Popover 面板**：进度环、已喝/目标/还差、**各提醒事项实时倒计时**（每秒刷新，与检查点同源）、**外观主题切换按钮**（跟随系统 / 明亮 / 暗黑，即时生效并持久化）、快捷记录（+250 ml）、自定义输入、今日记录列表、暂停/恢复
+- **Popover 面板**：进度环、已喝/目标/还差、**各提醒事项实时倒计时**（每秒刷新，与检查点同源）、**外观主题切换按钮**（跟随系统 / 明亮 / 暗黑，即时生效并持久化）、快捷记录（+30 ml / +50 ml / +100 ml 三档）、自定义输入、今日记录列表、暂停/恢复
 - **智能提醒**：7 状态提醒机（planned → preNotice → notified → escalated → snoozed → completed/skipped/missed）
 - **进度门控**：缺口 < max(150 ml, 8% × 目标) 时不提醒
 - **午休静默**：午休期间不生成检查点，进度保持上午段累计
 - **上下文静默**：会议白名单（按前台应用 Bundle ID）、睡眠/锁屏、空闲、手动暂停、达标后静默
 - **稍后提醒**：自定义稍后时间与次数上限，到上限记为错过
 - **后台常驻**：`⌘Q` / 关窗仅收起到后台并继续提醒；菜单栏右键「彻底退出」才真正退出
-- **12 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息、**提肛运动 / 盆底肌**，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关与设置间隔
-- **全屏遮罩强提醒**：默认只开 3 类，10 秒倒计时解锁、一键记录 / 完成、长按跳过；强弹窗跨任务最小间隔 20–45 分钟互斥；居中卡片式大字号布局（类别徽章 → 52pt 主标题 → 22pt 说明 → 96pt 倒计时 + 解锁进度条 → 主次按钮 → 长按跳过），层级清晰、美观大气
+- **12 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息、**提肛运动 / 盆底肌**，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关、设置间隔与提醒方式（单条「全屏强弹窗」开关）
+- **全屏遮罩强提醒**：默认只开 3 类（喝水 / 护眼 / 起身），每条提醒可独立开启或关闭「全屏强弹窗」（例如把「提肛运动」设为全屏强弹窗）；开启后到点先发系统通知、未响应再升级为全屏，未开启时使用默认提醒方式（系统通知 / 悬浮卡）。10 秒倒计时解锁、一键记录 / 完成、长按跳过；强弹窗跨任务最小间隔 20–45 分钟互斥；居中卡片式大字号布局（类别徽章 → 52pt 主标题 → 22pt 说明 → 96pt 倒计时 + 解锁进度条 → 主次按钮 → 长按跳过），层级清晰、美观大气
 - **一键静默与自动抑制**：支持静默 2 小时 / 恢复；会议白名单、专注会话 / 专注类应用前台、空闲、午休、睡眠锁屏、达标后自动抑制
-- **严格模式**（可选）：全屏提醒，10 秒倒计时解锁；长按 3 秒跳过；每日上限与连续跳过降级
-- **悬浮倒计时卡片**（可选）：倒计时自动关闭，不抢焦点
+- **严格模式**（可选）：全屏提醒，10 秒倒计时解锁；喝水任务提供 `+30 ml` / `+50 ml` / `+100 ml` 三档按钮，点击即记并立即关闭全屏；支持稍后、长按 3 秒跳过、每日上限与连续跳过降级
+- **悬浮倒计时卡片**（可选）：倒计时自动关闭，不抢焦点；喝水卡同样提供 `+30 ml` / `+50 ml` / `+100 ml` 三档按钮（330×256），点击即记并关闭卡片
 - **设置窗口**：顶部「快速开始」3 套预设（标准办公 / 久坐防护 / 轻量提醒）一键配置；6 个 Tab（节奏/目标/提醒/健康提醒/数据/通用）全部改为预设下拉，无需手填；杯量自动按 85% 推算快捷记录值；「高级选项」采用完整可点的折叠组件（`SipDisclosureView`），默认收起、展开完整铺满；实时校验、红字提示
 - **历史记录**：7/30 天切换、达标天数/平均达标率/总饮水统计、柱状图与每日列表
 - **数据导出/导入**：JSON / CSV 格式，按日期合并，幂等
@@ -45,7 +45,7 @@
 
 ### 设置 · 12 类健康提醒
 
-A 级全屏强弹窗、B 级引导弹窗（含提肛运动 / 盆底肌）、C 级温和提示分层展示，每类可独立开关与设置间隔；支持一键静默、会议与专注自动抑制。
+A 级全屏强弹窗、B 级引导弹窗（含提肛运动 / 盆底肌）、C 级温和提示分层展示，每类可独立开关、设置间隔与「全屏强弹窗」提醒方式，并以状态胶囊实时展示当前方式（未启用 / 默认提醒 / 全屏强弹窗）；支持一键静默、会议与专注自动抑制。
 
 ![健康提醒分类设置](docs/screenshots/settings-wellness.png)
 
@@ -146,7 +146,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **353 个用例 / 31 个测试套件全部通过**：
+当前 **371 个用例 / 33 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -160,7 +160,7 @@ swift build --disable-sandbox
 | SettingsValidator | 设置校验 | 11 |
 | CheckpointGenerator | 检查点生成 | 14 |
 | MergePlanner | 合并规划 | 14 |
-| ReminderStateMachine | 提醒状态机 | 22 |
+| ReminderStateMachine | 提醒状态机 | 25 |
 | MinuteOfDay | 时刻值对象 | 10 |
 | IntakeEntry | 饮水记录 | 8 |
 | NotificationCopy | 通知文案 | 9 |
@@ -179,7 +179,10 @@ swift build --disable-sandbox
 | AppPaths | 标准数据目录 / 环境变量覆盖（UI 走查隔离） | 2 |
 | ReminderCountdown | 各提醒事项实时倒计时推导 / 终结检查点 / 时间格式化 | 7 |
 | AppearanceMode | 外观三模式 / 编解码与向后兼容 / 提肛运动任务配置与文案 | 4 |
-| WaterReminderAdjustments | 跨天归零 / 全屏状态一致 / 快捷容量 [250] / 默认 30 分钟与配置迁移 | 11 |
+| IdleRegression | 空闲 / 锁屏不提前终结未来检查点 | 6 |
+| WaterReminderAdjustments | 跨天归零 / 全屏状态一致 / 三档快捷容量 [30,50,100] / 默认 30 分钟与 v3 配置迁移 | 17 |
+| OverlayQuickAdd | 全屏三档快捷饮水 / 悬浮卡点击关窗 / 非喝水布局 / 来源检查点动作 | 7 |
+| PerTaskStrongPopup | 单条提醒「全屏强弹窗」开关：模型兼容 / 持久化 / 触发路径 / 默认提醒回落 | 8 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -225,7 +228,7 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 
 - **快速开始预设**：设置页顶部 3 张卡片一键套用整套配置，点击即写入并保存；预设内容见 `SettingsView.swift` 的 `PresetKind.apply(to:)`。
 - **零手填配置**：20 类时间/间隔/目标/杯量/提示音等输入统一为 `NSPopUpButton` 预设下拉，工作时段 07:00–22:00 每 30 分钟一档；若已有持久化值不在候选表内则自动追加，避免改变既有行为。
-- **自动推算**：杯容量变化时「刻度」按 85% 自动计算；快捷加水固定单一 250 ml（精确补录使用主面板自定义输入）。
+- **自动推算**：杯容量变化时「刻度」按 85% 自动计算；快捷加水统一为 30 / 50 / 100 ml 三档（主面板、全屏强弹窗、悬浮卡文案均为 `+30 ml` / `+50 ml` / `+100 ml`，精确补录使用主面板自定义输入）。
 - **高级选项折叠**：`snoozeLimit`、`escalationDelaySeconds`、`strictDailyCap`、`floatingCardSuppressHours`、护眼/起身时长与提前预告收纳在默认收起的「高级选项」中。
 - **强弹窗大字阶梯与卡片层级**：`overlayDisplay` 96pt / `overlayTitle` 52pt bold / `overlayDetail` 22pt / `overlayButton` 20pt / `overlayHint` 19pt / `overlayLongPress` 17pt / `overlayBadge` 15pt；新增居中卡片容器（760pt 宽上限、28pt 圆角、近不透明 `overlayCardFill`）、按任务类型匹配的顶部类别徽章（图标 + 文案）、解锁进度条 `OverlayProgressBar`；按钮高度 56pt、长按条 360×60。悬浮卡沿用 `floating*` 阶梯。
 
@@ -238,6 +241,13 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
   - `Popover/`：`PopoverView.swift`、`ProgressRingView.swift`、`ReminderCountdownSection.swift`
   - `Services/ReminderCountdownService.swift`：倒计时纯逻辑（供单测）
 - **主页面各提醒事项实时倒计时**：`AppModel` 以 1Hz 从 `stateStore.checkpoints` 重算各启用任务的下次触发时间（忽略已终结与过期检查点、剩余秒数向上取整），经 `countdownsPublisher` 推送到 `ReminderCountdownSection`；饮水记录、设置变更、检查点状态变化均同步刷新，每秒准确递减。
+
+### 单条提醒「全屏强弹窗」开关（v2.9）
+
+- **逐条配置**：`TaskReminderConfig.strongPopup` 为每条提醒（12 类）的独立开关，`ReminderSettings.taskConfigs` 是唯一事实源；`strongPopupTaskIDs` 改为由 `taskConfigs` 派生的计算属性（setter 同步回写），旧版 JSON 缺少 `strongPopup` 字段时回落 `false`、仅含 `strongPopupTaskIDs` 时按旧字段恢复，不会重置整组设置。
+- **触发路径**：`WellnessTask.policy` 统一读取 `isStrongPopupEnabled(for:)`（总开关 && 单条开关）；B/C 级任务（如提肛运动）开启后同样参与升级，`fullScreenCopy` 使用任务自身标题与说明，确认按钮为「已完成，继续工作」（不记录饮水量）；未开启时只投递默认系统通知 / 悬浮卡，不安排升级唤醒。
+- **设置界面**：健康提醒 Tab 每条提醒两行布局——第一行展示图标、名称、层级胶囊、当前提醒方式状态胶囊（未启用 / 默认提醒 / 全屏强弹窗 / 默认提醒（总开关关））与「启用」；第二行提供提醒间隔下拉与「全屏强弹窗」开关（带 tooltip 与无障碍标签）。
+- **动作来源**：全屏 / 悬浮卡动作（记录 / 完成 / 稍后 / 跳过）携带来源 `checkpointID`，多任务同时活跃时不会误操作到其他提醒的检查点。
 
 ## 隐私
 
@@ -272,7 +282,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 31 个套件（353 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 33 个套件（371 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh

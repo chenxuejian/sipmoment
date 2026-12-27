@@ -317,7 +317,7 @@ final class AppModel: ObservableObject {
 
     // MARK: - 记录 / 撤销
 
-    func log(amountMl: Int, source: EntrySource = .quickAdd) {
+    func log(amountMl: Int, source: EntrySource = .quickAdd, checkpointID: String? = nil) {
         guard let container = container else { return }
         guard IntakeEntry.isValidAmount(amountMl) else {
             showToast("请输入 1–2000 ml 的整数")
@@ -332,7 +332,7 @@ final class AppModel: ObservableObject {
             progress = container.progressService.snapshot
             onRefreshMenuBar?()
 
-            let activeID = container.stateStore.activeCheckpoint()?.id
+            let activeID = resolveActiveCheckpoint(checkpointID)?.id
             Task { [engine = container.engine] in
                 await engine.handle(.userLogged(entryID: entry.id, amountMl: amountMl, checkpointID: activeID))
             }
@@ -340,6 +340,17 @@ final class AppModel: ObservableObject {
         } catch {
             showToast("记录失败：\(error.localizedDescription)")
         }
+    }
+
+    /// 优先使用动作来源的检查点 ID（全屏强弹窗 / 悬浮卡对应的那条提醒），
+    /// 找不到时回落到当前活跃检查点，避免多任务同时活跃时操作到其他提醒。
+    private func resolveActiveCheckpoint(_ checkpointID: String?) -> Checkpoint? {
+        guard let container = container else { return nil }
+        if let checkpointID = checkpointID,
+           let matched = container.stateStore.checkpoints.first(where: { $0.id == checkpointID }) {
+            return matched
+        }
+        return container.stateStore.activeCheckpoint()
     }
 
     func undoLast() {
@@ -361,9 +372,9 @@ final class AppModel: ObservableObject {
 
     // MARK: - 提醒动作
 
-    func snoozeActive(minutes: Int? = nil) {
+    func snoozeActive(minutes: Int? = nil, checkpointID: String? = nil) {
         guard let container = container else { return }
-        guard let checkpoint = container.stateStore.activeCheckpoint() else {
+        guard let checkpoint = resolveActiveCheckpoint(checkpointID) else {
             showToast("当前没有待处理的提醒")
             return
         }
@@ -373,9 +384,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func skipActive() {
+    func skipActive(checkpointID: String? = nil) {
         guard let container = container else { return }
-        guard let checkpoint = container.stateStore.activeCheckpoint() else {
+        guard let checkpoint = resolveActiveCheckpoint(checkpointID) else {
             showToast("当前没有待处理的提醒")
             return
         }
@@ -384,15 +395,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 全屏 / 悬浮卡上「我喝了 250 ml」
+    /// 全屏 / 悬浮卡上快捷记录饮水量（如 `+30 ml` / `+50 ml` / `+100 ml`）
     func confirmFromOverlay(amountMl: Int) {
         log(amountMl: amountMl, source: .overlay)
     }
 
     /// 全屏遮罩「已完成，继续工作」：标记完成但不记饮水量。
-    func completeActive() {
+    func completeActive(checkpointID: String? = nil) {
         guard let container = container else { return }
-        guard let checkpoint = container.stateStore.activeCheckpoint() else {
+        guard let checkpoint = resolveActiveCheckpoint(checkpointID) else {
             showToast("当前没有待处理的提醒")
             return
         }

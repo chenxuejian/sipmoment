@@ -160,6 +160,8 @@ enum HealthReminderV2Tests {
                 try expect(req.allowsLongPressSkip)
                 try expect(req.allowsExitStrictMode)
                 try expect(req.shouldLogWater)
+                try expect(req.quickAddMlOptions.isEmpty, "quickAddMlOptions 默认应为空以保持构造兼容")
+                try expectEqual(req.resolvedQuickAddMlOptions, [30, 50, 100], "喝水任务缺省解析回统一三档")
             },
 
             TestCase(name: "A 级强弹窗：fullScreenCopy 参数化进入 FullScreenRequest（非喝水任务）") {

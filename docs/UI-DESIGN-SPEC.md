@@ -284,10 +284,13 @@
 
 ### 4.4 健康提醒 Tab（12 类清单）
 
-- 表头说明条：`surfaceSunken` 底、`radiusSm`、11pt `textSecondary`，说明「强弹窗最小间隔 20–45 分钟」。
-- 每类一行卡片：`[图标 14] [名称 13] [层级 pill] ......... [间隔输入 60] 分钟 [启用开关]`；A 级在 pill 后加 `全屏` 徽标（`brandSoft` 底 + `brand` 字）。
+- 表头说明条：`surfaceSunken` 底、`radiusSm`、11pt `textSecondary`，说明「每条提醒可独立开启全屏强弹窗；未开启时使用默认提醒方式；强弹窗最小间隔 20–45 分钟」。
+- 每类一条卡片，两行布局：
+  - 第一行：`[图标 18] [名称 13] [层级 pill] [当前提醒方式状态 pill] ......... [启用开关]`；
+  - 第二行：`[缩进 26] 提醒间隔 [下拉 96] 分钟 ......... [全屏强弹窗开关]`（开关带 tooltip 与无障碍标签「<名称> 全屏强弹窗」）。
 - 层级 pill：强弹窗 = `danger @ 10%` 底 / `danger` 字；引导弹窗 = `warning @ 10%` / `warning`；温和提示 = `textSecondary @ 10%` / `textSecondary`。
-- 行高 44，行间距 8；关闭态整行 `textTertiary` + 开关灰化。
+- 状态 pill（由 `SipPillView.update(text:tint:)` 运行时刷新）：未启用 = `textSecondary`；默认提醒 = `textSecondary`；全屏强弹窗 = `brand`；单条已开启但总开关关闭 = `warning`「默认提醒（总开关关）」。
+- 行间距 8；关闭态整行降透明度（`alphaValue 0.55`）。
 - 「一键静默 / 恢复」放在 Tab 顶部操作条右侧，不占独立行。
 
 ### 4.5 引导页（520×460 → 560×500）
@@ -677,9 +680,43 @@
 
 ### 实现
 - **跨天归零**：`ProgressService.resetForNewDay(day:)` 先发布空快照再按当日记录重算；`AppContainer.onDayRollover` 与 `catchUpDayRolloverIfNeeded` 共用该路径并同步 `stateStore` / `coordinator` / `model` / 遮罩状态。`ProgressService.refresh()` 校验 `stateStore.currentDay == today`，未跨天时禁止昨日检查点与统计泄漏；不删除旧日期 `intake_entries`，历史页不受影响。
-- **全屏状态一致**：`WaterCopy.statusLine(drankMl:expectedMl:goalMl:)` 为唯一状态文案纯函数（`已喝 X / Y ml · 还差 Z ml · 今天 P%`）。`ReminderStateMachine` 升级与 `WaterTask.fullScreenCopy` 均以当前 `ctx.drankMl` 生成 `detail`；`OverlayWindowController.statusTextProvider` 读 `ProgressService.snapshot`，在弹窗呈现与 `refreshUI()` 时驱动 `BreakViewModel.statusText` → `FullScreenBreakView.refreshUI()` 实时刷新（悬浮卡同步 `updateStatus`）。`confirmButtonTitle` 仍为动作文案「我喝了 250 ml」。
-- **快捷容量与间隔**：`GoalSettings.quickAddMl` 默认 `[250]`，`SettingsValidator` 仅允许 `[250]`，设置页 `.quickAdd` 单一「250 ml」选项，Popover 仅显示 `+250 ml`（自定义输入保留）；`WorkSchedule.default.intervalMinutes` 与 `TaskReminderConfig.defaults()[water].intervalMinutes` 均为 30，设置页 `.interval` 提供 `[30, 40, 45, 60, 90, 120]`；「节奏」与「健康提醒」两个饮水间隔入口双向同步，确保检查点生成一致。
-- **一次性迁移**：`GeneralSettings.settingsVersion` 标记（旧 JSON 缺省解码为 0）；`SettingsStore` 首次加载旧配置时把仍为旧默认 60 的 `schedule.intervalMinutes` 与 `taskConfigs[water].intervalMinutes` 迁到 30，并将 `quickAddMl` 归一为 `[250]`；用户后续主动选择的间隔（含 60）不再被改写。
+- **全屏状态一致**：`WaterCopy.statusLine(drankMl:expectedMl:goalMl:)` 为唯一状态文案纯函数（`已喝 X / Y ml · 还差 Z ml · 今天 P%`）。`ReminderStateMachine` 升级与 `WaterTask.fullScreenCopy` 均以当前 `ctx.drankMl` 生成 `detail`；`OverlayWindowController.statusTextProvider` 读 `ProgressService.snapshot`，在弹窗呈现与 `refreshUI()` 时驱动 `BreakViewModel.statusText` → `FullScreenBreakView.refreshUI()` 实时刷新（悬浮卡同步 `updateStatus`）。确认文案在 v2.8 起由三档容量按钮取代（`confirmButtonTitle` 回退为 `+30 ml`）。
+- **快捷容量与间隔**：v2.8 起 `GoalSettings.quickAddMl` 默认 `[30, 50, 100]`，`SettingsValidator` 仅允许 `[30, 50, 100]`（v2.7 时曾为单一 `[250]`，现已由三档替代），设置页 `.quickAdd` 为「30, 50, 100 ml（推荐）」，Popover、全屏强弹窗与悬浮卡统一显示 `+30 ml` / `+50 ml` / `+100 ml`（主面板自定义输入保留）；`WorkSchedule.default.intervalMinutes` 与 `TaskReminderConfig.defaults()[water].intervalMinutes` 均为 30，设置页 `.interval` 提供 `[30, 40, 45, 60, 90, 120]`；「节奏」与「健康提醒」两个饮水间隔入口双向同步，确保检查点生成一致。
+- **一次性迁移**：`GeneralSettings.settingsVersion` 标记（旧 JSON 缺省解码为 0，默认 3）；`SettingsStore` 仅在 `settingsVersion < 2` 时把仍为旧默认 60 的饮水间隔迁到 30，并在 `settingsVersion < 3`（或缺 general 行）时将 `quickAddMl` 归一为 `[30, 50, 100]` 且写入 `settingsVersion = 3`；用户后续主动选择的间隔（含 60）不再被改写。
 
 ### 验证
-353 用例 / 31 套件全通过（新增 `WaterReminderAdjustments` 14 用例，并更新因默认值变化而调整的既有断言）；`assert-no-network.sh` ALL PASS。
+362 用例 / 32 套件全通过（v2.8 更新三档快捷容量与迁移断言，新增 `OverlayQuickAdd` 6 用例）；`assert-no-network.sh` ALL PASS。
+
+---
+
+## 17. 落地记录（v2.8）：快捷饮水容量 30 / 50 / 100 ml 三档统一
+
+### 目标与规格
+将 App 内三处快捷饮水入口（主面板 Popover、喝水全屏强弹窗、悬浮卡）统一改为符合实际少量多次饮水习惯的 **30 / 50 / 100 ml**，去掉 `+250 ml` 快捷按钮；三处文案与点击行为一致，点击即记录该档容量并立即关闭弹窗。系统通知横幅动作「喝了 250 ml」（`DeliveryAction.log250` / `ReminderConstants.quickActionAmountMl`）不在本次范围内，保持不变。
+
+### 实现
+- **唯一事实源与文案**：`ReminderConstants.quickAddAmounts = [30, 50, 100]` 与 `ReminderConstants.quickAddTitle(_:) -> "+N ml"` 为三处共用常量与文案生成函数，标题逐字为 `+30 ml` / `+50 ml` / `+100 ml`。
+- **主面板（Popover）**：`quickAddMl` 为 `[30, 50, 100]`，`PopoverView.updateQuickAdd` 一行三个等宽按钮（高 40，`.fillEqually`），保留自定义 ml 输入框，点击即记录并收起/保持在主面板。
+- **全屏强弹窗**：`FullScreenRequest` 新增 `quickAddMlOptions: [Int] = []` 与 `resolvedQuickAddMlOptions`（喝水任务缺省回退三档，非喝水任务为空）。喝水任务（真实 `escalationDelayElapsed` 与 `SIPMOMENT_DEBUG_OPEN=fullscreen`）隐藏单一 `confirmButton`，以主色填充三容量按钮（一行 3 个，488×56，间距 16）+ 下一行「稍后 N 分钟」（保留长按跳过与退出严格模式）；沿用 10 秒倒计时门控（`isEnabled = isUnlocked`），解锁提示「现在可以确认饮水量了」。非喝水任务保持原单一确认按钮与稍后同行布局不变。
+  - **点击即记并关窗链路**：`BreakViewModel.onQuickLog(ml)` → 先触发 `onAction(.log(ml))`（`AppModel.log` 同步落库并异步发 `.userLogged`，状态机将 `.escalated` 检查点置为无出边的 `.completed` 终态并下发 `.dismissFullScreen`、取消窗口唤醒，不会被 `reconcileWakeups` 重拉），随后**同步兜底调用** `dismissFullScreen(windowID:)`。后者幂等，既保证异步状态机事件到达前窗口已立即消失，又保证 debug 入口等无匹配 checkpoint 场景下窗口不会残留。
+- **悬浮卡**：窗口尺寸由 `300×190` 调整为 **`330×256`**；喝水卡第一行三个等宽主色按钮（高 36，间距 8）+ 第二行全宽「稍后」（高 34）+ 进度条 + 自动关闭倒计时，2 行正文上限下最底元素仍距底边 >20pt，无重叠裁切。非喝水悬浮卡仅显示稍后按钮，不出现 250。点击容量按钮先 `onLog(ml)`，再复用 `closeAction()`（`didClose` 防重入 + 停止倒计时 + `onClose`）；`AppContainer` 对 `.dismissFloatingCard` 仅 `break`，不会覆盖刚写入的记录与完成状态。
+- **设置与迁移**：`SettingsValidator` 仅允许 `[30, 50, 100]`（错误文案「快捷加水为 30 / 50 / 100 ml」）；设置页 `.quickAdd` 唯一选项为「30, 50, 100 ml（推荐）」（value `30,50,100`）。`SettingsStore.currentMigrationVersion = 3`；v2 库（`[250]`、`settingsVersion=2`）升级后落库为 `[30,50,100]` 与 `3`，且不会把 v2 用户主动选的 60 分钟间隔改回 30；重复启动幂等。
+
+### 验证
+362 用例 / 32 套件全通过（基线 353 + 新增 9 用例，另更新相关失效断言）；`assert-no-network.sh` ALL PASS。
+
+---
+
+## 18. 落地记录（v2.9）：单条提醒「全屏强弹窗」独立开关
+
+### 目标与规格
+用户要求为每条提醒增加自定义提醒方式：每条提醒可独立开启或关闭「全屏强弹窗」开关（例如将「提肛运动」设为全屏强弹窗）；开关状态可保存并在提醒触发时按配置生效；未开启时使用默认提醒方式；设置界面提供清晰的开关入口与状态展示。
+
+### 实现
+- **唯一事实源**：`TaskReminderConfig.strongPopup` 为每条提醒的独立开关，`ReminderSettings.taskConfigs` 为唯一事实源；`strongPopupTaskIDs` 改为由 `taskConfigs` 派生的计算属性（setter 同步回写各条配置），并显式编码以保持导出/备份 JSON 兼容。`TaskReminderConfig` 自定义解码：缺失 `strongPopup` 回落 `false`（默认提醒方式）；`ReminderSettings` 解码时若存在旧字段 `strongPopupTaskIDs`，以其为准覆盖回 `taskConfigs`，避免旧数据丢失或整组设置重置。
+- **触发路径**：`ReminderSettings.isStrongPopupEnabled(for:)` = 总开关 && 单条开关；`WaterTask` / `EyeRestTask` / `StandUpTask` / `ConfigurableWellnessTask` 的 `policy(for:context:)` 统一读取它。`ConfigurableWellnessTask` 开启后 `strongPopup = true` 并提供 `fullScreenCopy`（标题 = `spec.title`、说明 = `spec.body`、确认按钮「已完成，继续工作」、`shouldLogWater = false`、10 秒倒计时）；关闭或总开关关闭时 `strongPopup = false`、`fullScreenCopy = nil`，到点仅投递默认系统通知 / 悬浮卡，不安排升级唤醒。`ReminderStateMachine` 沿用既有门控（静默链、跨任务最小间隔、每日上限、升级前复检），无需特判任务类型。
+- **设置界面（健康提醒 Tab）**：每条提醒两行卡片——第一行 `[图标] [名称] [层级 pill] [当前提醒方式状态 pill] ... [启用]`，第二行 `[提醒间隔下拉] 分钟 ... [全屏强弹窗开关]`（tooltip 说明开启后升级为全屏、关闭时使用默认提醒）。状态 pill 由 `SipPillView.update(text:tint:)` 在 `refreshControls` / 任意开关变更后刷新：未启用 / 默认提醒 / 全屏强弹窗 / 默认提醒（总开关关）。总开关文案改为「启用全屏强弹窗（总开关）」，表头说明条同步更新。
+- **动作来源检查点**：`OverlayWindowController.Action` 的 `.log` / `.complete` / `.snooze` / `.skip` 携带来源 `checkpointID`（全屏取 `FullScreenRequest.checkpointID`，悬浮卡取 `Delivery.checkpointID`）；`AppModel` 通过 `resolveActiveCheckpoint(_:)` 优先命中来源检查点，找不到才回落 `activeCheckpoint()`，避免多任务同时活跃时把完成 / 稍后 / 跳过误作用到其他提醒。
+
+### 验证
+371 用例 / 33 套件全通过（新增 `PerTaskStrongPopup` 8 用例与 `OverlayQuickAdd` 1 用例，并更新相关断言）；`assert-no-network.sh` ALL PASS。

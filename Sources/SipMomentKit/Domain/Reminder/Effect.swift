@@ -98,6 +98,8 @@ public struct FullScreenRequest: Equatable, Sendable {
     public let allowsExitStrictMode: Bool
     /// v2：确认时是否记录饮水量（false 表示仅标记完成）
     public let shouldLogWater: Bool
+    /// 快捷饮水容量档位（非空时全屏展示三档快捷按钮，替代单一确认按钮）
+    public let quickAddMlOptions: [Int]
 
     public init(windowID: WindowID,
                 checkpointID: String,
@@ -112,7 +114,8 @@ public struct FullScreenRequest: Equatable, Sendable {
                 snoozeButtonTitle: String? = nil,
                 allowsLongPressSkip: Bool = true,
                 allowsExitStrictMode: Bool = true,
-                shouldLogWater: Bool = true) {
+                shouldLogWater: Bool = true,
+                quickAddMlOptions: [Int] = []) {
         self.windowID = windowID
         self.checkpointID = checkpointID
         self.taskID = taskID
@@ -127,6 +130,13 @@ public struct FullScreenRequest: Equatable, Sendable {
         self.allowsLongPressSkip = allowsLongPressSkip
         self.allowsExitStrictMode = allowsExitStrictMode
         self.shouldLogWater = shouldLogWater
+        self.quickAddMlOptions = quickAddMlOptions
+    }
+
+    /// 实际生效的全屏快捷饮水档位：喝水任务即使构造时未显式传值也回退到统一三档。
+    public var resolvedQuickAddMlOptions: [Int] {
+        if !quickAddMlOptions.isEmpty { return quickAddMlOptions }
+        return taskID == TaskIDs.water ? ReminderConstants.quickAddAmounts : []
     }
 }
 

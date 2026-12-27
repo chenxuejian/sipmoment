@@ -263,8 +263,9 @@ final class AppContainer {
                         detail: "喝一杯水，稍作休息",
                         countdownSeconds: 10,
                         unlockableAt: Date().addingTimeInterval(10),
-                        confirmAmountMl: 250,
-                        snoozeMinutes: 10
+                        confirmAmountMl: ReminderConstants.quickAddAmounts[0],
+                        snoozeMinutes: 10,
+                        quickAddMlOptions: ReminderConstants.quickAddAmounts
                     ))
                 case "floatingcard":
                     let delivery = Delivery(
@@ -438,14 +439,14 @@ final class AppContainer {
         overlayController.onAction = { [weak self] action in
             guard let self = self else { return }
             switch action {
-            case .log(let amount):
-                self.model.log(amountMl: amount, source: .overlay)
-            case .complete:
-                self.model.completeActive()
-            case .snooze(let minutes):
-                self.model.snoozeActive(minutes: minutes)
-            case .skip:
-                self.model.skipActive()
+            case .log(let amount, let checkpointID):
+                self.model.log(amountMl: amount, source: .overlay, checkpointID: checkpointID)
+            case .complete(let checkpointID):
+                self.model.completeActive(checkpointID: checkpointID)
+            case .snooze(let minutes, let checkpointID):
+                self.model.snoozeActive(minutes: minutes, checkpointID: checkpointID)
+            case .skip(let checkpointID):
+                self.model.skipActive(checkpointID: checkpointID)
             case .exitStrictMode:
                 self.model.setStrictMode(false)
             case .dismissFloatingCard:

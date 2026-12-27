@@ -116,7 +116,7 @@ enum PresetKind: String, CaseIterable {
             dailyGoalMl: 2000,
             cupCapacityMl: 1000,
             markMl: autoMarkMl(for: 1000),
-            quickAddMl: [250]
+            quickAddMl: ReminderConstants.quickAddAmounts
         )
         // ReminderSettings() 默认值即「温和 / 15 分钟稍后 / 升级 60 秒 /
         // 护眼 20×20 / 起身 60×60 / 强弹窗开且仅喝水护眼起身」。

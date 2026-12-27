@@ -15,10 +15,11 @@ import AppKit
 final class OverlayWindowController: NSObject, OverlayPresenting {
 
     enum Action {
-        case log(Int)
-        case complete
-        case snooze(Int)
-        case skip
+        /// 携带来源检查点 ID，避免多任务同时活跃时误操作到其他提醒
+        case log(Int, checkpointID: String?)
+        case complete(checkpointID: String?)
+        case snooze(Int, checkpointID: String?)
+        case skip(checkpointID: String?)
         case exitStrictMode
         case dismissFloatingCard
     }
@@ -61,7 +62,8 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
     func showFloatingCard(_ delivery: Delivery, autoDismissAfter: TimeInterval) -> Bool {
         dismissFloatingCard()
 
-        let size = NSSize(width: 300, height: 190)
+        // 330×256：容纳标题、2 行正文、状态行、三档容量按钮行、稍后按钮行、进度条与倒计时标签且不重叠
+        let size = NSSize(width: 330, height: 256)
         let screen = NSScreen.main ?? NSScreen.screens.first
         let origin = floatingOrigin(size: size, on: screen)
 
@@ -85,8 +87,8 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
         let cardView = FloatingCardView(
             delivery: delivery,
             autoDismissAfter: autoDismissAfter,
-            onLog: { [weak self] amount in self?.onAction?(.log(amount)) },
-            onSnooze: { [weak self] minutes in self?.onAction?(.snooze(minutes)) },
+            onLog: { [weak self] amount in self?.onAction?(.log(amount, checkpointID: delivery.checkpointID)) },
+            onSnooze: { [weak self] minutes in self?.onAction?(.snooze(minutes, checkpointID: delivery.checkpointID)) },
             onClose: { [weak self] in
                 self?.dismissFloatingCard()
                 self?.onAction?(.dismissFloatingCard)
@@ -131,16 +133,28 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
         }
         viewModel.onConfirm = { [weak self] in
             if request.shouldLogWater {
-                self?.onAction?(.log(request.confirmAmountMl))
+                self?.onAction?(.log(request.confirmAmountMl, checkpointID: request.checkpointID))
             } else {
-                self?.onAction?(.complete)
+                self?.onAction?(.complete(checkpointID: request.checkpointID))
             }
         }
+        viewModel.onQuickLog = { [weak self] amount in
+            guard let self = self else { return }
+            // 点击即记并关窗（双保险）：
+            // 1) `.log` → AppModel.log 同步写入饮水记录并刷新进度，随后异步派发 `.userLogged`；
+            //    对 `.escalated` 检查点，reducer 会将其置为 `.completed` 终态（无出边，reconcileWakeups 不会重拉），
+            //    并发出 `.dismissFullScreen` 与取消窗口唤醒。
+            // 2) `.userLogged` 在 Task 中异步执行，且 debug 入口或 activeCheckpoint 不匹配时状态机未必发出关窗副作用，
+            //    因此这里同步兜底关闭本 windowID，杜绝「记了水但全屏仍开着」。
+            //    `dismissFullScreen` 幂等，状态机随后的二次关闭为安全空操作。
+            self.onAction?(.log(amount, checkpointID: request.checkpointID))
+            self.dismissFullScreen(windowID: request.windowID)
+        }
         viewModel.onSnooze = { [weak self] in
-            self?.onAction?(.snooze(request.snoozeMinutes))
+            self?.onAction?(.snooze(request.snoozeMinutes, checkpointID: request.checkpointID))
         }
         viewModel.onSkip = { [weak self] in
-            self?.onAction?(.skip)
+            self?.onAction?(.skip(checkpointID: request.checkpointID))
         }
         viewModel.onExitStrictMode = { [weak self] in
             self?.onAction?(.exitStrictMode)

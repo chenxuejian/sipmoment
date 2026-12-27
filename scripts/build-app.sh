@@ -11,13 +11,15 @@ CONFIG="${1:-release}"
 UNIVERSAL="${2:-}"
 APP="$ROOT/dist/SipMoment.app"
 
+# 只构建可执行产品，避免 release 打包时连带编译测试目标
+# （测试目标含 `@testable import`，release 默认不开启 testability）。
 if [ "$UNIVERSAL" = "universal" ]; then
   echo "==> swift build -c $CONFIG (universal: arm64 + x86_64)"
-  swift build -c "$CONFIG" --arch arm64 --arch x86_64 --disable-sandbox
+  swift build -c "$CONFIG" --arch arm64 --arch x86_64 --product SipMoment --disable-sandbox
   BIN_DIR="$(swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)"
 else
   echo "==> swift build -c $CONFIG"
-  swift build -c "$CONFIG" --disable-sandbox
+  swift build -c "$CONFIG" --product SipMoment --disable-sandbox
   BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 fi
 

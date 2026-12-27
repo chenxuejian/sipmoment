@@ -134,6 +134,14 @@ final class SipPillView: NSView {
 
     private var tint: NSColor = .labelColor
 
+    /// 运行时更新文案与配色（健康提醒逐条「当前提醒方式」状态胶囊用）。
+    func update(text: String, tint: NSColor) {
+        label.stringValue = text
+        label.textColor = tint
+        self.tint = tint
+        applyColors()
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyColors()

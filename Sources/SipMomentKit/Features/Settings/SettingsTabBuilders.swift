@@ -267,7 +267,7 @@ extension SettingsView {
         addGroupCard("快捷按钮", [
             formRow("快捷加水", control: makeChoicePopup(key: .quickAdd, width: 250), key: .quickAdd),
             textLabel(
-                "一键快捷加水固定为 250 ml；精确补录可在主面板使用自定义输入。",
+                "快捷加水提供 30 / 50 / 100 ml 三档，主面板、全屏与悬浮卡点击即记录对应容量；精确补录可在主面板使用自定义输入。",
                 font: SipTheme.Font.caption,
                 color: SipTheme.Color.textSecondary
             ),
@@ -375,10 +375,10 @@ extension SettingsView {
         let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
 
         // 表头说明条
-        let hint = NSTextField(wrappingLabelWithString: "强弹窗默认只开喝水 / 护眼 / 起身三类，两次全屏之间至少间隔 20–45 分钟；其余类型可在下方逐项开启并选择间隔。")
+        let hint = NSTextField(wrappingLabelWithString: "每条提醒可独立开启「全屏强弹窗」：开启后到点先发系统通知，未响应再升级为全屏强弹窗；未开启时使用默认提醒方式（系统通知 / 悬浮卡）。默认只开喝水 / 护眼 / 起身，两次全屏之间至少间隔 20–45 分钟。")
         hint.font = SipTheme.Font.caption
         hint.textColor = SipTheme.Color.textSecondary
-        hint.maximumNumberOfLines = 2
+        hint.maximumNumberOfLines = 3
         hint.translatesAutoresizingMaskIntoConstraints = false
         let hintBox = NSView()
         hintBox.translatesAutoresizingMaskIntoConstraints = false
@@ -401,7 +401,7 @@ extension SettingsView {
 
         addGroupCard("全屏强弹窗（A 级）", [
             hintBox,
-            formRow("", control: makeCheckbox(title: "启用全屏强弹窗（默认只开喝水 / 起身 / 护眼）", kind: .strongPopupsEnabled)),
+            formRow("", control: makeCheckbox(title: "启用全屏强弹窗（总开关）", kind: .strongPopupsEnabled)),
             formRow("最小间隔", control: makeChoicePopup(key: .strongPopupMinInterval, width: 120), key: .strongPopupMinInterval),
             formRow("", control: makeCheckbox(title: "会议 / 演示时自动抑制", kind: .suppressDuringMeetings)),
             formRow("", control: makeCheckbox(title: "专注时自动抑制（专注会话 / IDE 前台）", kind: .suppressDuringFocus)),
@@ -413,53 +413,75 @@ extension SettingsView {
         for (taskID, name) in Self.wellnessTaskOrder {
             let tier = defaults[taskID]?.tier ?? .gentle
 
-            let row = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s2, alignment: .centerY)
+            // 第一行：图标 + 名称 + 层级 + 当前提醒方式状态胶囊 + 启用开关
+            let topRow = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s2, alignment: .centerY)
 
             let icon = SipIcon.make(Self.symbol(for: taskID))
             icon.contentTintColor = tier == .strong ? SipTheme.Color.brand : SipTheme.Color.textSecondary
             icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
-            row.addArrangedSubview(icon)
+            topRow.addArrangedSubview(icon)
 
             let nameLabel = textLabel(name, font: SipTheme.Font.body)
             nameLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
             nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            row.addArrangedSubview(nameLabel)
+            topRow.addArrangedSubview(nameLabel)
 
-            row.addArrangedSubview(SipPillView(text: tier.displayName, tint: Self.tierTint(for: tier)))
+            topRow.addArrangedSubview(SipPillView(text: tier.displayName, tint: Self.tierTint(for: tier)))
 
-            if tier == .strong {
-                row.addArrangedSubview(SipPillView(text: "全屏", tint: SipTheme.Color.brand))
-            }
+            let statusPill = SipPillView(text: "默认提醒", tint: SipTheme.Color.textSecondary)
+            statusPill.setAccessibilityLabel("\(name) 当前提醒方式")
+            wellnessStrongStatusPills[taskID] = statusPill
+            topRow.addArrangedSubview(statusPill)
 
-            row.addArrangedSubview(makeSpacerForRow())
+            topRow.addArrangedSubview(makeSpacerForRow())
+
+            let enabled = makeCheckbox(title: "启用", kind: .taskEnabled(taskID))
+            enabled.setAccessibilityLabel("\(name) 启用")
+            topRow.addArrangedSubview(enabled)
+
+            // 第二行：提醒间隔 + 单条提醒「全屏强弹窗」开关
+            let bottomRow = makeStack(orientation: .horizontal, spacing: SipTheme.Space.s2, alignment: .centerY)
+            let indent = NSView()
+            indent.translatesAutoresizingMaskIntoConstraints = false
+            indent.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            bottomRow.addArrangedSubview(indent)
+            bottomRow.addArrangedSubview(textLabel("提醒间隔", font: SipTheme.Font.caption, color: SipTheme.Color.textSecondary))
 
             let intervalPopup = makeChoicePopup(key: .taskInterval(taskID), width: 96)
             intervalPopup.font = SipTheme.Font.subhead
-            row.addArrangedSubview(intervalPopup)
-            row.addArrangedSubview(textLabel("分钟", font: SipTheme.Font.caption, color: SipTheme.Color.textSecondary))
+            bottomRow.addArrangedSubview(intervalPopup)
+            bottomRow.addArrangedSubview(textLabel("分钟", font: SipTheme.Font.caption, color: SipTheme.Color.textSecondary))
 
-            let enabled = makeCheckbox(title: "", kind: .taskEnabled(taskID))
-            enabled.setAccessibilityLabel("\(name) 启用")
-            row.addArrangedSubview(enabled)
+            bottomRow.addArrangedSubview(makeSpacerForRow())
+
+            let strongCheckbox = makeCheckbox(title: "全屏强弹窗", kind: .taskStrongPopup(taskID))
+            strongCheckbox.setAccessibilityLabel("\(name) 全屏强弹窗")
+            strongCheckbox.toolTip = "开启后该提醒到点会升级为全屏强弹窗；关闭时使用默认提醒方式（系统通知 / 悬浮卡）"
+            bottomRow.addArrangedSubview(strongCheckbox)
+
+            let rowStack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s1, alignment: .leading)
+            rowStack.addArrangedSubview(topRow)
+            rowStack.addArrangedSubview(bottomRow)
+            topRow.widthAnchor.constraint(equalTo: rowStack.widthAnchor).isActive = true
+            bottomRow.widthAnchor.constraint(equalTo: rowStack.widthAnchor).isActive = true
 
             let container = NSView()
             container.translatesAutoresizingMaskIntoConstraints = false
             container.wantsLayer = true
             container.layer?.cornerRadius = SipTheme.Radius.sm
             container.layer?.backgroundColor = SipTheme.Color.surfaceSunken.cgColor
-            container.addSubview(row)
+            container.addSubview(rowStack)
             NSLayoutConstraint.activate([
-                row.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: SipTheme.Space.s3),
-                row.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -SipTheme.Space.s3),
-                row.topAnchor.constraint(equalTo: container.topAnchor),
-                row.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-                container.heightAnchor.constraint(equalToConstant: 44),
+                rowStack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: SipTheme.Space.s3),
+                rowStack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -SipTheme.Space.s3),
+                rowStack.topAnchor.constraint(equalTo: container.topAnchor, constant: SipTheme.Space.s2),
+                rowStack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -SipTheme.Space.s2),
             ])
             wellnessRowContainers[taskID] = container
             taskRows.append(container)
         }
 
-        addGroupCard("提醒类型（12 类，可独立开关与设置间隔）", taskRows, to: stack, spacing: SipTheme.Space.s2)
+        addGroupCard("提醒类型（12 类，可独立开关、设置间隔与提醒方式）", taskRows, to: stack, spacing: SipTheme.Space.s2)
         return makeScrollTab(stack)
     }
 

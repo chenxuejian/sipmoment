@@ -45,6 +45,7 @@ final class FullScreenBreakView: NSView {
     private let countdownLabel = NSTextField(labelWithString: "")
     private let unlockHintLabel = NSTextField(labelWithString: "")
     private let confirmButton = NSButton(title: "", target: nil, action: nil)
+    private var quickAddButtons: [NSButton] = []
     private let snoozeButton = NSButton(title: "", target: nil, action: nil)
     private let longPressControl = LongPressSkipControl()
     private let exitButton = NSButton(title: "退出严格模式", target: nil, action: nil)
@@ -157,8 +158,13 @@ final class FullScreenBreakView: NSView {
         countdownProgress.translatesAutoresizingMaskIntoConstraints = false
         countdownProgress.progress = viewModel.unlockProgress
 
-        // 确认按钮（主操作：品牌色填充）
-        confirmButton.title = request.confirmButtonTitle ?? "我喝了 \(request.confirmAmountMl) ml"
+        let quickOptions = request.resolvedQuickAddMlOptions
+        let isQuickAddMode = !quickOptions.isEmpty
+
+        // 确认按钮（非喝水任务：品牌色填充；喝水三档模式下隐藏）
+        confirmButton.title = request.confirmButtonTitle ?? (request.shouldLogWater
+            ? ReminderConstants.quickAddTitle(request.confirmAmountMl)
+            : "已完成，继续工作")
         confirmButton.bezelStyle = .rounded
         confirmButton.controlSize = .large
         confirmButton.bezelColor = SipTheme.Color.brand
@@ -166,6 +172,25 @@ final class FullScreenBreakView: NSView {
         confirmButton.target = self
         confirmButton.action = #selector(confirmAction)
         confirmButton.setAccessibilityLabel(confirmButton.title)
+        confirmButton.isHidden = isQuickAddMode
+
+        // 喝水三档容量按钮（主色填充，与主面板 +N ml 文案一致）
+        quickAddButtons = quickOptions.map { ml in
+            let button = NSButton(title: ReminderConstants.quickAddTitle(ml), target: self, action: #selector(quickAddAction(_:)))
+            button.bezelStyle = .rounded
+            button.controlSize = .large
+            button.bezelColor = SipTheme.Color.brand
+            button.font = SipTheme.Font.overlayButton
+            button.tag = ml
+            button.setAccessibilityLabel(button.title)
+            button.heightAnchor.constraint(equalToConstant: 56).isActive = true
+            return button
+        }
+        let quickAddRow = NSStackView(views: quickAddButtons)
+        quickAddRow.orientation = .horizontal
+        quickAddRow.alignment = .centerY
+        quickAddRow.distribution = .fillEqually
+        quickAddRow.spacing = SipTheme.Space.s4
 
         // 稍后按钮（次操作：默认描边）
         snoozeButton.title = request.snoozeButtonTitle ?? "稍后 \(request.snoozeMinutes) 分钟"
@@ -193,10 +218,21 @@ final class FullScreenBreakView: NSView {
         exitButton.translatesAutoresizingMaskIntoConstraints = false
         exitButton.isHidden = !request.allowsExitStrictMode
 
-        let buttonRow = NSStackView(views: [confirmButton, snoozeButton])
-        buttonRow.orientation = .horizontal
-        buttonRow.alignment = .centerY
-        buttonRow.spacing = SipTheme.Space.s4
+        // 喝水模式：三容量按钮一行 + 稍后一行；非喝水任务：确认 + 稍后同一行（保持原布局）
+        let buttonArea: NSView
+        if isQuickAddMode {
+            let waterStack = NSStackView(views: [quickAddRow, snoozeButton])
+            waterStack.orientation = .vertical
+            waterStack.alignment = .centerX
+            waterStack.spacing = SipTheme.Space.s3
+            buttonArea = waterStack
+        } else {
+            let buttonRow = NSStackView(views: [confirmButton, snoozeButton])
+            buttonRow.orientation = .horizontal
+            buttonRow.alignment = .centerY
+            buttonRow.spacing = SipTheme.Space.s4
+            buttonArea = buttonRow
+        }
 
         // 中央卡片内容层级：徽章 → 标题 → 说明 → 分隔线 → 倒计时 → 进度条 → 提示 → 按钮 → 长按
         let cardStack = NSStackView(views: [
@@ -207,7 +243,7 @@ final class FullScreenBreakView: NSView {
             countdownLabel,
             countdownProgress,
             unlockHintLabel,
-            buttonRow,
+            buttonArea,
             longPressControl
         ])
         cardStack.orientation = .vertical
@@ -220,7 +256,7 @@ final class FullScreenBreakView: NSView {
         cardStack.setCustomSpacing(SipTheme.Space.s4, after: countdownLabel)
         cardStack.setCustomSpacing(SipTheme.Space.s3, after: countdownProgress)
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: unlockHintLabel)
-        cardStack.setCustomSpacing(SipTheme.Space.s5, after: buttonRow)
+        cardStack.setCustomSpacing(SipTheme.Space.s5, after: buttonArea)
         cardStack.translatesAutoresizingMaskIntoConstraints = false
 
         cardView.wantsLayer = true
@@ -271,10 +307,11 @@ final class FullScreenBreakView: NSView {
             // 按钮尺寸
             confirmButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
             confirmButton.heightAnchor.constraint(equalToConstant: 56),
+            quickAddRow.widthAnchor.constraint(equalToConstant: 488),
             snoozeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 190),
             snoozeButton.heightAnchor.constraint(equalToConstant: 56),
 
-            // 长按控件尺寸
+            // 长按控件尺寸（longPressControl 仍始终存在，隐不隐藏由 isHidden 控制）
             longPressControl.widthAnchor.constraint(equalToConstant: 360),
             longPressControl.heightAnchor.constraint(equalToConstant: 60),
 
@@ -297,8 +334,15 @@ final class FullScreenBreakView: NSView {
         countdownLabel.stringValue = "\(viewModel.remainingSeconds)"
         countdownProgress.isHidden = unlocked
         countdownProgress.progress = viewModel.unlockProgress
-        unlockHintLabel.stringValue = unlocked ? "现在可以确认了" : "（\(viewModel.remainingSeconds) 秒后可确认）"
+        if !viewModel.request.resolvedQuickAddMlOptions.isEmpty {
+            unlockHintLabel.stringValue = unlocked ? "现在可以确认饮水量了" : "（\(viewModel.remainingSeconds) 秒后可确认饮水量）"
+        } else {
+            unlockHintLabel.stringValue = unlocked ? "现在可以确认了" : "（\(viewModel.remainingSeconds) 秒后可确认）"
+        }
         confirmButton.isEnabled = unlocked
+        for button in quickAddButtons {
+            button.isEnabled = unlocked
+        }
         snoozeButton.isEnabled = unlocked
     }
 
@@ -333,6 +377,11 @@ final class FullScreenBreakView: NSView {
 
     @objc private func confirmAction() {
         viewModel.onConfirm?()
+    }
+
+    @objc private func quickAddAction(_ sender: NSButton) {
+        guard viewModel.isUnlocked else { return }
+        viewModel.onQuickLog?(sender.tag)
     }
 
     @objc private func snoozeAction() {
@@ -429,13 +478,45 @@ final class FloatingCardView: NSView {
         infoLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(infoLabel)
 
-        let quickBtn = SipButton.make("喝了 \(ReminderConstants.quickActionAmountMl) ml", style: .primary, target: self, action: #selector(quickLog))
-        quickBtn.font = SipTheme.Font.floatingButton
-        addSubview(quickBtn)
-
+        // 喝水任务显示三档容量按钮（与主面板、全屏强弹窗文案逐字一致）；非喝水任务仅保留稍后按钮，不出现 250
+        let isWater = delivery.taskID == TaskIDs.water
+        var constraints: [NSLayoutConstraint] = []
         let snoozeBtn = SipButton.make("稍后", style: .secondary, target: self, action: #selector(snoozeAction))
         snoozeBtn.font = SipTheme.Font.floatingButton
         addSubview(snoozeBtn)
+
+        if isWater {
+            let quickButtons: [NSButton] = ReminderConstants.quickAddAmounts.map { ml in
+                let btn = SipButton.make(ReminderConstants.quickAddTitle(ml), style: .primary, target: self, action: #selector(quickLog(_:)))
+                btn.font = SipTheme.Font.floatingButton
+                btn.tag = ml
+                return btn
+            }
+            let quickRow = NSStackView(views: quickButtons)
+            quickRow.orientation = .horizontal
+            quickRow.alignment = .centerY
+            quickRow.distribution = .fillEqually
+            quickRow.spacing = SipTheme.Space.s2
+            quickRow.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(quickRow)
+
+            constraints.append(contentsOf: [
+                quickRow.topAnchor.constraint(equalTo: infoLabel.bottomAnchor, constant: 10),
+                quickRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+                quickRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+                quickRow.heightAnchor.constraint(equalToConstant: 36),
+
+                snoozeBtn.topAnchor.constraint(equalTo: quickRow.bottomAnchor, constant: 8)
+            ])
+        } else {
+            constraints.append(snoozeBtn.topAnchor.constraint(equalTo: infoLabel.bottomAnchor, constant: 10))
+        }
+
+        constraints.append(contentsOf: [
+            snoozeBtn.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            snoozeBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            snoozeBtn.heightAnchor.constraint(equalToConstant: 34)
+        ])
 
         progressIndicator.style = .bar
         progressIndicator.isIndeterminate = false
@@ -470,17 +551,7 @@ final class FloatingCardView: NSView {
             infoLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             infoLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
 
-            quickBtn.topAnchor.constraint(equalTo: infoLabel.bottomAnchor, constant: 10),
-            quickBtn.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            quickBtn.widthAnchor.constraint(equalToConstant: 150),
-            quickBtn.heightAnchor.constraint(equalToConstant: 36),
-
-            snoozeBtn.centerYAnchor.constraint(equalTo: quickBtn.centerYAnchor),
-            snoozeBtn.leadingAnchor.constraint(equalTo: quickBtn.trailingAnchor, constant: 10),
-            snoozeBtn.widthAnchor.constraint(equalToConstant: 112),
-            snoozeBtn.heightAnchor.constraint(equalToConstant: 36),
-
-            progressIndicator.topAnchor.constraint(equalTo: quickBtn.bottomAnchor, constant: 10),
+            progressIndicator.topAnchor.constraint(equalTo: snoozeBtn.bottomAnchor, constant: 10),
             progressIndicator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             progressIndicator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
             progressIndicator.heightAnchor.constraint(equalToConstant: 6),
@@ -489,7 +560,7 @@ final class FloatingCardView: NSView {
             countdownLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             countdownLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
             countdownLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -10)
-        ])
+        ] + constraints)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -553,9 +624,13 @@ final class FloatingCardView: NSView {
         onClose()
     }
 
-    @objc private func quickLog() {
-        stopDismissTimer()
-        onLog(ReminderConstants.quickActionAmountMl)
+    @objc private func quickLog(_ sender: NSButton) {
+        guard !didClose else { return }
+        let amount = sender.tag
+        // 先记录所选容量，再立即复用统一防重入关闭路径关窗（停止自动关闭倒计时 + didClose 防重入）。
+        // 已核实 AppContainer 中 `.dismissFloatingCard` 分支仅为 `break`，不会覆盖刚记录完成的检查点状态。
+        onLog(amount)
+        closeAction()
     }
 
     @objc private func snoozeAction() {

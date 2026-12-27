@@ -9,8 +9,15 @@ public enum ReminderConstants {
     public static let strictUnlockDelaySeconds: TimeInterval = 10
     /// 检查点过期容忍：now > at + tolerance 视为过期 → 不补发
     public static let lateToleranceSeconds: TimeInterval = 120
-    /// 通知动作「喝了 250 ml」的固定量
+    /// 系统通知横幅动作「喝了 250 ml」的固定量（仅通知横幅使用；App 内快捷按钮统一用 `quickAddAmounts`）
     public static let quickActionAmountMl = 250
+    /// App 内统一快捷饮水档位（主面板 / 全屏强弹窗 / 悬浮卡共用）
+    public static let quickAddAmounts = [30, 50, 100]
+
+    /// 快捷饮水按钮统一文案，如 `+30 ml`（主面板、全屏强弹窗、悬浮卡逐字一致）
+    public static func quickAddTitle(_ ml: Int) -> String {
+        "+\(ml) ml"
+    }
     /// 通知动作「稍后 10 分钟」的固定间隔
     public static let notificationSnoozeMinutes = 10
     /// 长按退出连续次数达到此值 → 当日降级
@@ -223,6 +230,8 @@ public enum ReminderStateMachine {
                                                   expectedMl: expected,
                                                   goalMl: goal)
 
+            let isWater = cp.taskID == TaskIDs.water
+            let quickOptions = isWater ? ReminderConstants.quickAddAmounts : []
             let request: FullScreenRequest
             if let copy = copy {
                 request = FullScreenRequest(
@@ -230,16 +239,17 @@ public enum ReminderStateMachine {
                     checkpointID: id,
                     taskID: cp.taskID,
                     headline: copy.headline,
-                    detail: cp.taskID == TaskIDs.water ? liveDetail : copy.detail,
+                    detail: isWater ? liveDetail : copy.detail,
                     countdownSeconds: countdown,
                     unlockableAt: unlockableAt,
-                    confirmAmountMl: ReminderConstants.quickActionAmountMl,
+                    confirmAmountMl: isWater ? ReminderConstants.quickAddAmounts[0] : ReminderConstants.quickActionAmountMl,
                     snoozeMinutes: ReminderConstants.notificationSnoozeMinutes,
                     confirmButtonTitle: copy.confirmButtonTitle,
                     snoozeButtonTitle: copy.snoozeButtonTitle,
                     allowsLongPressSkip: copy.allowsLongPressSkip,
                     allowsExitStrictMode: copy.allowsExitStrictMode,
-                    shouldLogWater: copy.shouldLogWater
+                    shouldLogWater: copy.shouldLogWater,
+                    quickAddMlOptions: quickOptions
                 )
             } else {
                 request = FullScreenRequest(
@@ -247,11 +257,12 @@ public enum ReminderStateMachine {
                     checkpointID: id,
                     taskID: cp.taskID,
                     headline: "喝口水，休息 10 秒",
-                    detail: cp.taskID == TaskIDs.water ? liveDetail : "",
+                    detail: isWater ? liveDetail : "",
                     countdownSeconds: countdown,
                     unlockableAt: unlockableAt,
-                    confirmAmountMl: ReminderConstants.quickActionAmountMl,
-                    snoozeMinutes: ReminderConstants.notificationSnoozeMinutes
+                    confirmAmountMl: isWater ? ReminderConstants.quickAddAmounts[0] : ReminderConstants.quickActionAmountMl,
+                    snoozeMinutes: ReminderConstants.notificationSnoozeMinutes,
+                    quickAddMlOptions: quickOptions
                 )
             }
             fx.append(.presentFullScreen(request))
