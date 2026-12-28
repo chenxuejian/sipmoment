@@ -29,8 +29,10 @@ final class ReminderCoordinator {
     private(set) var strictEscalationsToday: Int = 0
     private(set) var consecutiveLongPressSkips: Int = 0
     private(set) var interruptionReason: MissReason?
-    /// v2：最近一次全屏强弹窗时间（跨任务最小间隔互斥）
+    /// v2：最近一次全屏强弹窗时间（全局，保留用于诊断/兼容）
     private(set) var lastStrongPopupAt: Date?
+    /// 每个任务最近一次全屏强弹窗时间（同任务最小间隔与公平轮转的依据）
+    private(set) var lastStrongPopupAtByTask: [TaskID: Date] = [:]
     /// v2：用户是否处于专注会话（FocusRule 用）
     var isFocusSessionActive: Bool = false
 
@@ -144,7 +146,8 @@ final class ReminderCoordinator {
             consecutiveLongPressSkips: consecutiveLongPressSkips,
             interruptionReason: interruptionReason,
             copyProvider: copyProvider,
-            lastStrongPopupAt: lastStrongPopupAt
+            lastStrongPopupAt: lastStrongPopupAt,
+            lastStrongPopupAtByTask: lastStrongPopupAtByTask
         )
     }
 
@@ -226,15 +229,21 @@ final class ReminderCoordinator {
         strictEscalationsToday = (try? eventRepo.strictEscalationCount(on: day)) ?? 0
         consecutiveLongPressSkips = (try? eventRepo.consecutiveLongPressSkips(on: day)) ?? 0
         let events = (try? eventRepo.events(on: day)) ?? []
-        lastStrongPopupAt = events
-            .filter { $0.kind == "escalated" }
-            .map(\.occurredAtUTC)
-            .max()
+        let escalations = events.filter { $0.kind == "escalated" }
+        lastStrongPopupAt = escalations.map(\.occurredAtUTC).max()
+        var byTask: [TaskID: Date] = [:]
+        for event in escalations {
+            if let existing = byTask[event.taskID], existing >= event.occurredAtUTC { continue }
+            byTask[event.taskID] = event.occurredAtUTC
+        }
+        lastStrongPopupAtByTask = byTask
     }
 
-    func noteStrictEscalation() {
+    func noteStrictEscalation(taskID: TaskID) {
         strictEscalationsToday += 1
-        lastStrongPopupAt = clock.now
+        let now = clock.now
+        lastStrongPopupAt = now
+        lastStrongPopupAtByTask[taskID] = now
     }
 
     func noteLongPressSkip() {
@@ -250,6 +259,7 @@ final class ReminderCoordinator {
         consecutiveLongPressSkips = 0
         interruptionReason = nil
         lastStrongPopupAt = nil
+        lastStrongPopupAtByTask = [:]
     }
 
     // MARK: 诊断

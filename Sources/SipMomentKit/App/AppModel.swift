@@ -328,18 +328,27 @@ final class AppModel: ObservableObject {
         do {
             try container.intakeRepo.append(entry)
             container.progressService.recomputeSummary(for: entry.localDate)
-            container.progressService.refresh()
-            progress = container.progressService.snapshot
-            onRefreshMenuBar?()
+            // 轻量刷新：立即发布进度/历史/菜单栏，不在此同步触发诊断页的事件扫描（见 refreshAfterIntakeChange）
+            refreshAfterIntakeChange()
 
             let activeID = resolveActiveCheckpoint(checkpointID)?.id
             Task { [engine = container.engine] in
                 await engine.handle(.userLogged(entryID: entry.id, amountMl: amountMl, checkpointID: activeID))
             }
-            refreshAll()
         } catch {
             showToast("记录失败：\(error.localizedDescription)")
         }
+    }
+
+    /// 饮水记录变化后的轻量刷新：只更新进度、历史与倒计时，不触发诊断页的全表/事件扫描，
+    /// 保证点击快捷容量后立即响应并写入记录（诊断页打开时会自行 `refreshDiagnostics()`）。
+    private func refreshAfterIntakeChange() {
+        guard let container = container else { return }
+        container.progressService.refresh()
+        progress = container.progressService.snapshot
+        onRefreshMenuBar?()
+        refreshHistory()
+        recomputeCountdowns()
     }
 
     /// 优先使用动作来源的检查点 ID（全屏强弹窗 / 悬浮卡对应的那条提醒），
@@ -364,7 +373,7 @@ final class AppModel: ObservableObject {
         do {
             try container.intakeRepo.softDelete(id: last.id, at: now)
             container.progressService.recomputeSummary(for: today)
-            refreshAll()
+            refreshAfterIntakeChange()
         } catch {
             showToast("撤销失败：\(error.localizedDescription)")
         }

@@ -42,8 +42,10 @@ public struct ReduceContext {
     public var interruptionReason: MissReason?
     /// 由 Coordinator 注入：按任务生成文案（保持 reducer 不依赖具体任务）
     public var copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?
-    /// v2：最近一次全屏强弹窗时间（用于跨任务最小间隔互斥）
+    /// v2：最近一次全屏强弹窗时间（兼容字段；当 `lastStrongPopupAtByTask` 为空时作为全局兜底）
     public var lastStrongPopupAt: Date?
+    /// 每个任务最近一次全屏强弹窗时间：最小间隔按任务独立计算，避免喝水提醒长期独占
+    public var lastStrongPopupAtByTask: [TaskID: Date]
 
     public init(now: Date,
                 schedule: WorkSchedule,
@@ -58,7 +60,8 @@ public struct ReduceContext {
                 consecutiveLongPressSkips: Int,
                 interruptionReason: MissReason?,
                 copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?,
-                lastStrongPopupAt: Date? = nil) {
+                lastStrongPopupAt: Date? = nil,
+                lastStrongPopupAtByTask: [TaskID: Date] = [:]) {
         self.now = now
         self.schedule = schedule
         self.settings = settings
@@ -73,6 +76,7 @@ public struct ReduceContext {
         self.interruptionReason = interruptionReason
         self.copyProvider = copyProvider
         self.lastStrongPopupAt = lastStrongPopupAt
+        self.lastStrongPopupAtByTask = lastStrongPopupAtByTask
     }
 }
 
@@ -176,19 +180,23 @@ public enum ReminderStateMachine {
         case .escalationDelayElapsed(let id):
             guard case .notified(let deliveryID, _, let count) = s[id],
                   let cp = checkpoint(id: id, ctx: ctx) else { break }
-            let policy = self.policy(for: cp, ctx: ctx)
 
-            // 全屏门控：已降级 / 既非 A 级强弹窗也非严格模式 / 该任务不允许升级 → 保持普通通知
+            // 已有其他提醒正在全屏展示：不抢占（保持 notified，由响应窗口兜底），
+            // 避免第二条提醒把用户正在看的全屏直接替换掉。
+            let hasActiveFullScreen = s.values.contains { state in
+                if case .escalated = state { return true }
+                return false
+            }
+            if hasActiveFullScreen { break }
+
+            // 公平仲裁：同一时刻多条提醒都已到升级期限时，优先给「最久没有弹过全屏」的任务；
+            // 避免每 30 分钟一次的喝水提醒长期占满同任务最小间隔，护眼/起身/提肛等永远弹不出来。
+            guard escalationWinner(triggerID: id, states: s, ctx: ctx) == id else { break }
+
+            let policy = self.policy(for: cp, ctx: ctx)
             let strongAllowed = policy.strongPopup && ctx.settings.reminder.strongPopupsEnabled
             let legacyAllowed = ctx.settings.strictMode && policy.allowsEscalation
-            guard !ctx.settings.isStrictDegraded(at: ctx.now),
-                  strongAllowed || legacyAllowed else { break }
-
-            // A 级强弹窗跨任务最小间隔互斥（20–45 分钟）：避免多个任务连续轰炸
-            if strongAllowed, let last = ctx.lastStrongPopupAt {
-                let minutes = max(20, min(45, ctx.settings.reminder.strongPopupMinIntervalMinutes))
-                if ctx.now.timeIntervalSince(last) < TimeInterval(minutes * 60) { break }
-            }
+            guard strongAllowed || legacyAllowed else { break }
 
             // 每日上限：达到后降级为普通通知（不记 Missed，因为它确实被通知了）
             if ctx.strictEscalationsToday >= ctx.settings.reminder.strictDailyCap {
@@ -266,7 +274,7 @@ public enum ReminderStateMachine {
                 )
             }
             fx.append(.presentFullScreen(request))
-            fx.append(.noteStrictEscalation)
+            fx.append(.noteStrictEscalation(taskID: cp.taskID))
             fx.append(.cancelWakeup(key: WakeupKey.window(id)))
             // 全屏也需要一个响应窗口（解锁后 10 分钟）
             fx.append(.scheduleWakeup(
@@ -657,17 +665,19 @@ public enum ReminderStateMachine {
         ))
         let wantsStrongPopup = policy.strongPopup && ctx.settings.reminder.strongPopupsEnabled
         let wantsLegacyEscalation = ctx.settings.strictMode && policy.allowsEscalation
-        var strongThrottled = false
-        if wantsStrongPopup, let last = ctx.lastStrongPopupAt {
-            let minutes = max(20, min(45, ctx.settings.reminder.strongPopupMinIntervalMinutes))
-            strongThrottled = ctx.now.timeIntervalSince(last) < TimeInterval(minutes * 60)
-        }
-        if (wantsStrongPopup && !strongThrottled) || wantsLegacyEscalation,
+        if (wantsStrongPopup || wantsLegacyEscalation),
            !ctx.settings.isStrictDegraded(at: ctx.now) {
-            fx.append(.scheduleWakeup(
-                at: ctx.now.addingTimeInterval(TimeInterval(max(0, ctx.settings.reminder.escalationDelaySeconds))),
-                key: WakeupKey.escalate(cp.id)
-            ))
+            // 升级时刻：默认「通知 + 升级延迟」；若该任务仍在最小间隔内，则顺延到间隔结束，
+            // 但必须落在响应窗口（通知后 10 分钟）内，否则本轮不排升级（避免过期期限空转）。
+            let delay = TimeInterval(max(0, ctx.settings.reminder.escalationDelaySeconds))
+            let throttleRemaining = wantsStrongPopup
+                ? (strongPopupThrottleRemaining(for: cp.taskID, ctx: ctx) ?? 0)
+                : 0
+            let escalateAt = ctx.now.addingTimeInterval(delay + throttleRemaining)
+            let responseDeadline = ctx.now.addingTimeInterval(TimeInterval(ReminderConstants.responseWindowMinutes * 60))
+            if escalateAt < responseDeadline {
+                fx.append(.scheduleWakeup(at: escalateAt, key: WakeupKey.escalate(cp.id)))
+            }
         }
         fx.append(.persist(record(cp: cp, kind: "notified",
                                   before: previousLabel, after: "notified",
@@ -842,6 +852,66 @@ public enum ReminderStateMachine {
 
         fx.append(.refreshProgress)
         return fx
+    }
+
+    // MARK: - 强弹窗最小间隔与公平仲裁
+
+    /// 同一任务两次全屏强弹窗之间的最小间隔（秒）。
+    public static func strongPopupIntervalSeconds(_ settings: AppSettings) -> TimeInterval {
+        TimeInterval(max(20, min(45, settings.reminder.strongPopupMinIntervalMinutes)) * 60)
+    }
+
+    /// 该任务最近一次全屏强弹窗时间。
+    /// 生产路径使用按任务统计的 `lastStrongPopupAtByTask`；当映射为空（测试 / 兼容）时回落全局 `lastStrongPopupAt`。
+    public static func lastStrongPopupDate(for taskID: TaskID, ctx: ReduceContext) -> Date? {
+        if let perTask = ctx.lastStrongPopupAtByTask[taskID] { return perTask }
+        if ctx.lastStrongPopupAtByTask.isEmpty { return ctx.lastStrongPopupAt }
+        return nil
+    }
+
+    /// 该任务距离下一次允许全屏强弹窗还需等待的秒数；已允许或从未弹过返回 nil。
+    public static func strongPopupThrottleRemaining(for taskID: TaskID, ctx: ReduceContext) -> TimeInterval? {
+        guard let last = lastStrongPopupDate(for: taskID, ctx: ctx) else { return nil }
+        let interval = strongPopupIntervalSeconds(ctx.settings)
+        let remaining = interval - ctx.now.timeIntervalSince(last)
+        // 允许 1 秒时钟误差，避免排期刚好到点时被误判为仍在限流窗口内
+        return remaining > 1.0 ? remaining : nil
+    }
+
+    /// 在同时到期的 `notified` 提醒中选出应升级的一条：
+    /// 1) 最久没有弹过全屏的任务优先（从未弹过最早）→ 保证各类型提醒都能轮到；
+    /// 2) 并列时按 `mergePriority` 高者优先；
+    /// 3) 再按检查点 ID 稳定排序。
+    /// 返回 nil 表示没有满足条件的候选（未开启 / 已降级 / 同任务限流中 / 未到期）。
+    private static func escalationWinner(triggerID: String,
+                                         states: [String: ReminderState],
+                                         ctx: ReduceContext) -> String? {
+        guard !ctx.settings.isStrictDegraded(at: ctx.now) else { return nil }
+        let delay = TimeInterval(max(0, ctx.settings.reminder.escalationDelaySeconds))
+        let dueTolerance: TimeInterval = 1.0
+        var candidates: [(id: String, lastShown: Date, priority: Int)] = []
+        for (cid, state) in states {
+            guard case .notified(_, let notifiedAt, _) = state,
+                  let c = checkpoint(id: cid, ctx: ctx) else { continue }
+            let pol = policy(for: c, ctx: ctx)
+            let strong = pol.strongPopup && ctx.settings.reminder.strongPopupsEnabled
+            let legacy = ctx.settings.strictMode && pol.allowsEscalation
+            guard strong || legacy else { continue }
+            // 触发本次事件的检查点视为已到期（事件语义即「升级延迟到点」）；
+            // 其余候选也必须已到升级期限，避免提前抢跑。
+            if cid != triggerID {
+                let deadline = notifiedAt.addingTimeInterval(delay)
+                guard deadline <= ctx.now.addingTimeInterval(dueTolerance) else { continue }
+            }
+            if strong, strongPopupThrottleRemaining(for: c.taskID, ctx: ctx) != nil { continue }
+            let lastShown = lastStrongPopupDate(for: c.taskID, ctx: ctx) ?? .distantPast
+            candidates.append((cid, lastShown, pol.mergePriority))
+        }
+        return candidates.sorted { a, b in
+            if a.lastShown != b.lastShown { return a.lastShown < b.lastShown }
+            if a.priority != b.priority { return a.priority > b.priority }
+            return a.id < b.id
+        }.first?.id
     }
 
     // MARK: - 辅助

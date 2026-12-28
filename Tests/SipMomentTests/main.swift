@@ -40,6 +40,7 @@ runner.add(IdleRegressionTests.suite)
 runner.add(WaterReminderAdjustmentsTests.suite)
 runner.add(OverlayQuickAddTests.suite)
 runner.add(PerTaskStrongPopupTests.suite)
+runner.add(StrongPopupFairnessTests.suite)
 
 let success = runner.run()
 exit(success ? 0 : 1)

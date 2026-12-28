@@ -720,3 +720,28 @@
 
 ### 验证
 371 用例 / 33 套件全通过（新增 `PerTaskStrongPopup` 8 用例与 `OverlayQuickAdd` 1 用例，并更新相关断言）；`assert-no-network.sh` ALL PASS。
+
+---
+
+## 19. 落地记录（v2.10）：强弹窗全类型公平轮转 + 饮水记录即时响应
+
+### 目标与规格
+用户反馈两个问题：① 全屏强弹窗里只出现喝水提醒，护眼 / 起身 / 提肛等其他提醒从不展示；② 点击全屏里的 `+30 ml` 后 App 明显卡顿且记录未能及时呈现。
+
+### 根因
+- **强弹窗只弹喝水（调度层，非渲染层）**：`FullScreenBreakView` / `OverlayWindowController` 本身已按 `request.taskID` 支持全部类型。真正原因有四：全局唯一 `lastStrongPopupAt` 被每 30 分钟的喝水占满，其他任务无法满足最小间隔；多任务同时到期无公平仲裁，先到先抢且喝水成功后刷新全局时间戳；已有 `.escalated` 状态时第二条仍会调用 `presentFullScreen` 替换当前窗口；`strictDailyCap` 达上限后 `ReminderEngine.reconcileWakeups()` 对 `.notified` 仍排过期 `escalateAt`，被拦后状态不变 → 下次对账立刻 `fire` → 再写一条 `strictDailyCap` 事件，形成事件风暴（本机真实库 `reminder_events` 达 13,931,197 行，其中 13,930,680 条为 `strictDailyCap`，文件 4.2 GB）。
+- **点击 30 ml 卡顿**：`AppModel.log` 同步路径末尾调用 `refreshAll()` → `refreshDiagnostics()` → `eventRepo.recent(limit: 20)`；该查询 `ORDER BY occurred_at_utc DESC, rowid DESC LIMIT ?` 无可用索引，在千万行表上全表扫描 + 临时 B-tree（实测 3.128 秒），阻塞主线程。
+
+### 实现
+- **按任务独立最小间隔**：`ReduceContext.lastStrongPopupAtByTask: [TaskID: Date]`；`ReminderCoordinator` 在 `refreshCounters` 按 `task_id` 从当日 `escalated` 事件恢复，`noteStrictEscalation(taskID:)` 同时更新全局与按任务时间戳；`Effect.noteStrictEscalation(taskID:)` 与 `ReminderEngine.onStrictEscalation: ((TaskID) -> Void)?` 上报来源任务。`ReminderStateMachine.lastStrongPopupDate(for:ctx:)` 在映射为空时回落全局 `lastStrongPopupAt` 保持兼容。
+- **公平仲裁**：`escalationWinner(triggerID:states:ctx:)` 在 `escalationDelayElapsed` 门控前选择本轮胜者：过滤不参与强弹窗、未到升级期限（触发者除外）、仍在自身最小间隔内的任务；剩余按「最近一次全屏时间最早（从未弹过最早）→ `mergePriority` 高 → ID 升序」排序，仅当胜者是当前触发者时才升级。
+- **已升级互斥**：`escalationDelayElapsed` 开头若状态表存在任一 `.escalated` 直接 `break`（保持 `notified`，由响应窗口兜底）。
+- **排期顺延与防风暴**：`evaluate()` 中 `escalateAt = now + delay + throttleRemaining`，仅当 `< now + 响应窗口(10 分钟)` 才排升级唤醒；`ReminderEngine` 新增 `escalationAttempted: [String: Date]`（checkpointID → notifiedAt），`fire("escalate")` 无论成功或被门控拦下都记录，`reconcileWakeups()` 对同一次通知不再重排，并在状态变化后清理过期条目。
+- **记录即时响应**：`AppModel.log` / `undoLast` 改用 `refreshAfterIntakeChange()`（`progressService.refresh()` → `progress` → `onRefreshMenuBar` → `refreshHistory()` → `recomputeCountdowns()`），同步路径不再调用 `refreshDiagnostics()`；诊断页 `DiagnosticsView` 打开时自行调用。
+- **Schema v2 索引**：`Migrations.currentVersion = 2`，新增 `CREATE INDEX IF NOT EXISTS idx_events_occurred ON reminder_events(occurred_at_utc)`；`PersistenceTests` 断言 `user_version == 2`、`schema_migrations` 行数、索引存在且 `recent` 查询计划命中索引、无 `TEMP B-TREE`。
+
+### 验证
+- 377 用例 / 34 套件全通过（新增 `StrongPopupFairness` 6 用例：按任务限流、公平仲裁、已升级互斥、升级顺延与超窗不排、达上限只记一次 `strictDailyCap`、升级成功只弹一次并上报来源任务）；`assert-no-network.sh` ALL PASS；release universal 8.1M 构建成功。
+- 真实库清理：先备份至 `Backups/sipmoment-pre-cleanup-20261228.sqlite`（4.2 GB APFS 克隆），`DELETE FROM reminder_events WHERE kind='strictDailyCap'`（80 秒）+ `VACUUM`（0.7 秒）后：行数 13,931,197 → 517，文件 4.2 GB → 216 KB，`PRAGMA integrity_check = ok`。
+- 覆盖安装并启动 `/Applications/SipMoment.app`：v2 迁移自动应用（`schema_migrations` 新增 version 2，`user_version = 2`，`idx_events_occurred` 已建）；`EXPLAIN QUERY PLAN` 为 `SCAN reminder_events USING INDEX idx_events_occurred`（无临时 B-tree）；`recent(20)` 实测 0.053–0.139 ms（原 3.128 s）；点击记录同步路径相关查询均在 0.2 ms 内。
+- 启动后首条升级事件为 `standUp-2026-12-28-11:30`（`escalated`，11:36:56），不再是喝水独占；无新增 `strictDailyCap` 事件。

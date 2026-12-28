@@ -17,7 +17,7 @@
 - **稍后提醒**：自定义稍后时间与次数上限，到上限记为错过
 - **后台常驻**：`⌘Q` / 关窗仅收起到后台并继续提醒；菜单栏右键「彻底退出」才真正退出
 - **12 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息、**提肛运动 / 盆底肌**，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关、设置间隔与提醒方式（单条「全屏强弹窗」开关）
-- **全屏遮罩强提醒**：默认只开 3 类（喝水 / 护眼 / 起身），每条提醒可独立开启或关闭「全屏强弹窗」（例如把「提肛运动」设为全屏强弹窗）；开启后到点先发系统通知、未响应再升级为全屏，未开启时使用默认提醒方式（系统通知 / 悬浮卡）。10 秒倒计时解锁、一键记录 / 完成、长按跳过；强弹窗跨任务最小间隔 20–45 分钟互斥；居中卡片式大字号布局（类别徽章 → 52pt 主标题 → 22pt 说明 → 96pt 倒计时 + 解锁进度条 → 主次按钮 → 长按跳过），层级清晰、美观大气
+- **全屏遮罩强提醒**：默认只开 3 类（喝水 / 护眼 / 起身），每条提醒可独立开启或关闭「全屏强弹窗」（例如把「提肛运动」设为全屏强弹窗）；开启后到点先发系统通知、未响应再升级为全屏，未开启时使用默认提醒方式（系统通知 / 悬浮卡）。全屏渲染按 `request.taskID` 适配全部 12 类提醒（类别徽章 + 任务自身文案；喝水走 30/50/100 ml 三档按钮，其余任务走「已完成，继续工作」）。调度层按任务独立计算最小间隔（20–45 分钟）并做公平轮转：多条同时到期时最久未弹全屏的任务优先，已有全屏展示时不抢占，避免喝水提醒长期独占强弹窗。10 秒倒计时解锁、一键记录 / 完成、长按跳过；居中卡片式大字号布局（类别徽章 → 52pt 主标题 → 22pt 说明 → 96pt 倒计时 + 解锁进度条 → 主次按钮 → 长按跳过），层级清晰、美观大气
 - **一键静默与自动抑制**：支持静默 2 小时 / 恢复；会议白名单、专注会话 / 专注类应用前台、空闲、午休、睡眠锁屏、达标后自动抑制
 - **严格模式**（可选）：全屏提醒，10 秒倒计时解锁；喝水任务提供 `+30 ml` / `+50 ml` / `+100 ml` 三档按钮，点击即记并立即关闭全屏；支持稍后、长按 3 秒跳过、每日上限与连续跳过降级
 - **悬浮倒计时卡片**（可选）：倒计时自动关闭，不抢焦点；喝水卡同样提供 `+30 ml` / `+50 ml` / `+100 ml` 三档按钮（330×256），点击即记并关闭卡片
@@ -146,7 +146,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **371 个用例 / 33 个测试套件全部通过**：
+当前 **377 个用例 / 34 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -183,6 +183,7 @@ swift build --disable-sandbox
 | WaterReminderAdjustments | 跨天归零 / 全屏状态一致 / 三档快捷容量 [30,50,100] / 默认 30 分钟与 v3 配置迁移 | 17 |
 | OverlayQuickAdd | 全屏三档快捷饮水 / 悬浮卡点击关窗 / 非喝水布局 / 来源检查点动作 | 7 |
 | PerTaskStrongPopup | 单条提醒「全屏强弹窗」开关：模型兼容 / 持久化 / 触发路径 / 默认提醒回落 | 8 |
+| StrongPopupFairness | 强弹窗全类型公平轮转 / 按任务最小间隔 / 已升级互斥 / 每日上限不循环 / 引擎单次升级 | 6 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -249,6 +250,16 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 - **设置界面**：健康提醒 Tab 每条提醒两行布局——第一行展示图标、名称、层级胶囊、当前提醒方式状态胶囊（未启用 / 默认提醒 / 全屏强弹窗 / 默认提醒（总开关关））与「启用」；第二行提供提醒间隔下拉与「全屏强弹窗」开关（带 tooltip 与无障碍标签）。
 - **动作来源**：全屏 / 悬浮卡动作（记录 / 完成 / 稍后 / 跳过）携带来源 `checkpointID`，多任务同时活跃时不会误操作到其他提醒的检查点。
 
+### 强弹窗全类型公平轮转与记录即时响应（v2.10）
+
+- **全类型强弹窗**：`FullScreenBreakView` 按 `request.taskID` 渲染全部 12 类提醒（`overlayBadge(for:)` 类别徽章 + 任务自身文案；喝水走三档容量按钮，非喝水走「已完成，继续工作」）。之前「只弹喝水」的根因在调度层而非渲染层，已修复：
+  - **按任务独立最小间隔**：新增 `lastStrongPopupAtByTask: [TaskID: Date]`（`ReminderCoordinator` 从当日 `escalated` 事件按 `task_id` 恢复，`ReduceContext` 注入，`Effect.noteStrictEscalation(taskID:)` 上报来源任务）；全局 `lastStrongPopupAt` 保留为兼容兜底。喝水刚弹过不会再挡住护眼 / 起身 / 提肛。
+  - **公平仲裁**：`ReminderStateMachine.escalationWinner` 在多条提醒同时到升级期限时，优先最久未弹过全屏的任务（从未弹过最早），并列按 `mergePriority` 高、再按 ID 稳定排序。
+  - **已升级互斥**：已有任一 `.escalated` 状态时不再抢占（保持 `notified`，由响应窗口兜底），避免第二条提醒替换用户正在看的全屏。
+  - **升级排期顺延与防风暴**：`evaluate()` 按「升级延迟 + 该任务剩余最小间隔」顺延排期，超出 10 分钟响应窗口则不排；`ReminderEngine` 记录 `escalationAttempted`（checkpoint → notifiedAt），同一次通知最多尝试升级一次，彻底消除达 `strictDailyCap` 后在过期期限上反复重排、把 `reminder_events` 写成千万行的死循环。
+- **点击记录即时响应**：`AppModel.log` / `undoLast` 改用轻量 `refreshAfterIntakeChange()`（进度快照、菜单栏、历史、倒计时），不再在同步路径调用 `refreshDiagnostics()`（其 `recent(20)` 在千万行事件表上无索引全表扫描 + 临时排序，实测 3.1 秒）；诊断页打开时会自行刷新。
+- **事件表索引（Schema v2）**：`Migrations.currentVersion = 2`，新增 `idx_events_occurred ON reminder_events(occurred_at_utc)`，`recent(limit:)` 变为索引反向扫描（本机实测 0.05–0.14 ms）；`PersistenceTests` 断言 `EXPLAIN QUERY PLAN` 命中索引且无 `TEMP B-TREE`。
+
 ## 隐私
 
 - **零网络**：应用自身不发送任何网络请求
@@ -282,7 +293,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 33 个套件（371 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 34 个套件（377 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh

@@ -318,8 +318,8 @@ final class AppContainer {
         engine.onPersist = { [weak self] record in
             try? self?.eventRepo.append(record)
         }
-        engine.onStrictEscalation = { [weak self] in
-            self?.coordinator.noteStrictEscalation()
+        engine.onStrictEscalation = { [weak self] taskID in
+            self?.coordinator.noteStrictEscalation(taskID: taskID)
         }
         engine.onLongPressSkip = { [weak self] in
             self?.coordinator.noteLongPressSkip()

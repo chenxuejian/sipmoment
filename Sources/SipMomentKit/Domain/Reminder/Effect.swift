@@ -222,7 +222,8 @@ public enum Effect: Equatable, Sendable {
     case persist(EventRecord)
     /// 严格模式连续跳过 2 次 → 当日降级到指定时刻
     case setStrictDegraded(until: Date)
-    case noteStrictEscalation
+    /// 严格模式 / 强弹窗升级成功：记录升级次数与来源任务（用于跨任务/同任务最小间隔统计）
+    case noteStrictEscalation(taskID: TaskID)
     case noteLongPressSkip
     case none
 }

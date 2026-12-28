@@ -83,11 +83,21 @@ enum PersistenceTests {
                     try expect(tables.contains(name), "应创建表 \(name)")
                 }
                 try expectEqual(db.userVersion, Migrations.currentVersion, "user_version 应等于当前版本")
-                try expectEqual(db.userVersion, 1)
+                try expectEqual(db.userVersion, 2)
                 try expect(db.quickCheck(), "quick_check 应为 ok")
 
                 let migrationRows = try db.query("SELECT COUNT(*) AS c FROM schema_migrations;")
-                try expectEqual(migrationRows.first?.int("c"), 1, "schema_migrations 应有 1 行")
+                try expectEqual(migrationRows.first?.int("c"), Migrations.all.count, "schema_migrations 应记录全部版本")
+
+                // v2：最近事件查询走 occurred_at_utc 索引反向扫描，不再全表扫描 + 临时排序
+                let indexes = try db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'reminder_events';")
+                    .compactMap { $0.string("name") }
+                try expect(indexes.contains("idx_events_occurred"), "应创建 idx_events_occurred 索引")
+                let plan = try db.query("EXPLAIN QUERY PLAN SELECT id FROM reminder_events ORDER BY occurred_at_utc DESC, rowid DESC LIMIT 20;")
+                    .compactMap { $0.string("detail") }
+                    .joined(separator: " | ")
+                try expect(plan.contains("idx_events_occurred"), "recent 查询应命中 idx_events_occurred：\(plan)")
+                try expect(!plan.contains("TEMP B-TREE"), "recent 查询不应再临时排序：\(plan)")
             },
 
             TestCase(name: "Migrations - 重复 migrate 幂等不抛错") {
@@ -98,7 +108,7 @@ enum PersistenceTests {
                 try Migrations.migrate(db)
 
                 let rows = try db.query("SELECT COUNT(*) AS c FROM schema_migrations;")
-                try expectEqual(rows.first?.int("c"), 1, "重复迁移不应新增版本记录")
+                try expectEqual(rows.first?.int("c"), Migrations.all.count, "重复迁移不应新增版本记录")
                 try expectEqual(db.userVersion, Migrations.currentVersion)
             },
 

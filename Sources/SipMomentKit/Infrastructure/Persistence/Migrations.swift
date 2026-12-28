@@ -3,12 +3,13 @@ import Foundation
 /// schema 迁移（v1 DDL 严格对齐架构 6.2）。
 public enum Migrations {
 
-    public static let currentVersion = 1
+    public static let currentVersion = 2
     public static let appVersion = "1.0.0"
 
     /// 版本 → 语句数组，按版本升序执行，整体包在一个事务里。
     public static let all: [(version: Int, statements: [String])] = [
-        (1, v1Statements)
+        (1, v1Statements),
+        (2, v2Statements)
     ]
 
     public static func migrate(_ db: Database) throws {
@@ -35,6 +36,15 @@ public enum Migrations {
         }
         db.setUserVersion(currentVersion)
     }
+
+    // MARK: - v2
+
+    /// v2：为「最近事件」查询补 `occurred_at_utc` 索引。
+    /// 之前 `recent(limit:)` 需要全表扫描 + 临时排序；事件表增长后单次查询可达数秒，
+    /// 直接卡住主线程（点击记录后的诊断刷新）。该索引让倒序取最近 N 条变为索引反向扫描。
+    public static let v2Statements: [String] = [
+        "CREATE INDEX IF NOT EXISTS idx_events_occurred ON reminder_events(occurred_at_utc);"
+    ]
 
     // MARK: - v1
 

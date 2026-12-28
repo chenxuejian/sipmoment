@@ -456,7 +456,7 @@ enum ReminderStateMachineTests {
                 try expectEqual(req.confirmAmountMl, 30)
                 try expectEqual(req.quickAddMlOptions, [30, 50, 100])
                 try expectEqual(req.snoozeMinutes, 10)
-                try expect(result.effects.contains(.noteStrictEscalation), "应记录严格模式升级")
+                try expect(result.effects.contains(.noteStrictEscalation(taskID: TaskIDs.water)), "应记录严格模式升级")
                 try expect(cancelledKeys(result.effects).contains(WakeupKey.window(cp.id)),
                            "应取消原响应窗口唤醒")
                 let wakes = wakeups(result.effects)

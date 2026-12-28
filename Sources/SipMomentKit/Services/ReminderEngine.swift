@@ -22,7 +22,7 @@ final class ReminderEngine {
     var onDismissFullScreen: ((WindowID) async -> Void)?
     var onRefresh: (() -> Void)?
     var onPersist: ((EventRecord) -> Void)?
-    var onStrictEscalation: (() -> Void)?
+    var onStrictEscalation: ((TaskID) -> Void)?
     var onLongPressSkip: (() -> Void)?
     var onStrictDegraded: ((Date) -> Void)?
     /// dayRollover 之后由容器重建当日检查点
@@ -32,6 +32,9 @@ final class ReminderEngine {
 
     private var wakeups: [String: Task<Void, Never>] = [:]
     private var armedDeadlines: [String: Date] = [:]
+    /// 记录每个检查点已经尝试过升级的 `notifiedAt`：同一次通知最多排一次升级唤醒，
+    /// 避免升级被上限 / 限流 / 互斥拦下后在过期期限上反复重排（事件风暴）。
+    private var escalationAttempted: [String: Date] = [:]
     private var processing = false
 
     init(clock: Clock, store: ReminderStateStore, calendar: Calendar) {
@@ -86,6 +89,7 @@ final class ReminderEngine {
         for task in wakeups.values { task.cancel() }
         wakeups.removeAll()
         armedDeadlines.removeAll()
+        escalationAttempted.removeAll()
     }
 
     // MARK: 副作用执行
@@ -104,8 +108,8 @@ final class ReminderEngine {
             onRefresh?()
         case .persist(let record):
             onPersist?(record)
-        case .noteStrictEscalation:
-            onStrictEscalation?()
+        case .noteStrictEscalation(let taskID):
+            onStrictEscalation?(taskID)
         case .noteLongPressSkip:
             onLongPressSkip?()
         case .setStrictDegraded(let until):
@@ -120,6 +124,8 @@ final class ReminderEngine {
 
     func reconcileWakeups() {
         guard let ctx = contextBuilder?() else { return }
+        let responseWindow = TimeInterval(ReminderConstants.responseWindowMinutes * 60)
+        let delay = TimeInterval(max(0, ctx.settings.reminder.escalationDelaySeconds))
 
         var desired: [String: Date] = [:]
 
@@ -131,32 +137,37 @@ final class ReminderEngine {
             case .snoozed(let until, _, _):
                 desired[WakeupKey.snooze(id)] = until
             case .notified(_, let notifiedAt, _):
-                desired[WakeupKey.window(id)] = notifiedAt.addingTimeInterval(
-                    TimeInterval(ReminderConstants.responseWindowMinutes * 60)
-                )
+                desired[WakeupKey.window(id)] = notifiedAt.addingTimeInterval(responseWindow)
                 let policy = ctx.policies[cp.taskID] ?? .water
                 let wantsStrong = policy.strongPopup && ctx.settings.reminder.strongPopupsEnabled
                 let wantsLegacy = ctx.settings.strictMode && policy.allowsEscalation
-                if wantsStrong || wantsLegacy,
-                   !ctx.settings.isStrictDegraded(at: ctx.now) {
-                    var throttled = false
-                    if wantsStrong, let last = ctx.lastStrongPopupAt {
-                        let minutes = max(20, min(45, ctx.settings.reminder.strongPopupMinIntervalMinutes))
-                        throttled = ctx.now.timeIntervalSince(last) < TimeInterval(minutes * 60)
-                    }
-                    if !throttled {
-                        desired[WakeupKey.escalate(id)] = notifiedAt.addingTimeInterval(
-                            TimeInterval(max(0, ctx.settings.reminder.escalationDelaySeconds))
-                        )
-                    }
+                guard (wantsStrong || wantsLegacy),
+                      !ctx.settings.isStrictDegraded(at: ctx.now) else { break }
+                // 同一次通知最多尝试升级一次，避免被上限 / 限流 / 互斥拦下后反复重排过期期限
+                if escalationAttempted[id] == notifiedAt { break }
+                var escalateAt = notifiedAt.addingTimeInterval(delay)
+                if wantsStrong,
+                   let last = ReminderStateMachine.lastStrongPopupDate(for: cp.taskID, ctx: ctx) {
+                    let earliest = last.addingTimeInterval(ReminderStateMachine.strongPopupIntervalSeconds(ctx.settings))
+                    if earliest > escalateAt { escalateAt = earliest }
                 }
+                // 最早允许时间超出响应窗口：本轮不升级，等待响应窗口自然结束
+                guard escalateAt < notifiedAt.addingTimeInterval(responseWindow) else { break }
+                desired[WakeupKey.escalate(id)] = escalateAt
             case .escalated(_, _, let unlockableAt):
-                desired[WakeupKey.window(id)] = unlockableAt.addingTimeInterval(
-                    TimeInterval(ReminderConstants.responseWindowMinutes * 60)
-                )
+                desired[WakeupKey.window(id)] = unlockableAt.addingTimeInterval(responseWindow)
             default:
                 break
             }
+        }
+
+        // 清理已不再对应当前通知的升级尝试记录
+        for id in Array(escalationAttempted.keys) {
+            if case .notified(_, let notifiedAt, _)? = store.states[id],
+               notifiedAt == escalationAttempted[id] {
+                continue
+            }
+            escalationAttempted.removeValue(forKey: id)
         }
 
         // 次日 00:00 的 dayRollover
@@ -221,6 +232,10 @@ final class ReminderEngine {
         case "window":
             await handle(.responseWindowElapsed(checkpointID: identifier))
         case "escalate":
+            // 标记本次通知已尝试升级：无论成功还是被门控拦下，本次通知都不再重排升级唤醒
+            if case .notified(_, let notifiedAt, _) = store.state(of: identifier) {
+                escalationAttempted[identifier] = notifiedAt
+            }
             await handle(.escalationDelayElapsed(checkpointID: identifier))
         default:
             break
