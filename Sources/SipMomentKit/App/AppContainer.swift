@@ -49,12 +49,14 @@ final class AppContainer {
     private(set) var settingsWindowController: SettingsWindowController?
     private var donateWindowController: DonateWindowController?
     private(set) var onboardingController: OnboardingWindowController?
-    /// 由 AppDelegate 注入：真正退出程序（只有右键「彻底退出」/ 致命错误才调用）
+    /// 由 AppDelegate 注入：真正结束进程（主界面「退出后台」/ ⌘Q / 右键「退出后台」共用）
     var onRequestTermination: (() -> Void)?
 
     private var badgeCount = 0
     private var busTask: Task<Void, Never>?
     private var didBootstrap = false
+    private var isTerminating = false
+    private var didPrepareTermination = false
 
     private let log = AppLog(category: "container")
 
@@ -415,7 +417,7 @@ final class AppContainer {
 
         menuBarController.attach(model: model)
         menuBarController.onQuitRequest = { [weak self] in
-            self?.onRequestTermination?()
+            self?.terminateApplication()
         }
     }
 
@@ -526,7 +528,7 @@ final class AppContainer {
 
     // MARK: 后台常驻
 
-    /// ⌘Q / 关窗 / 点击「收起到后台」：隐藏窗口，继续常驻菜单栏按时提醒。
+    /// 收起到后台常驻（主面板「收起到后台」/ ⌘H / ⌘W / 关窗）：隐藏窗口，继续常驻菜单栏按时提醒。
     /// 不 dismiss 全屏遮罩（全屏是提醒本身，倒计时/确认后自然关闭）。
     @MainActor
     func collapseToBackground() {
@@ -537,10 +539,52 @@ final class AppContainer {
         NSApp.hide(nil)
         notificationService.postInformational(
             title: "饮刻已收起到后台",
-            body: "仍在后台常驻并按时提醒。右键菜单栏图标 →「彻底退出」可退出程序。"
+            body: "仍在后台常驻并按时提醒。点击主面板「退出后台」或按 ⌘Q 可退出程序。"
         )
-        model.showToast("已收起到后台，右键菜单栏图标可彻底退出")
+        model.showToast("已收起到后台，按 ⌘Q 或主面板「退出后台」可退出")
         log.event("collapsedToBackground")
+    }
+
+    // MARK: 退出后台（强制退出进程）
+
+    /// 统一退出入口：主面板「退出后台」按钮、⌘Q、菜单栏右键「退出后台」都走这里。
+    /// 与「收起到后台」不同：停止全部后台调度并真正结束进程，退出后不再提醒。
+    /// 幂等：重复触发只执行一次清理。
+    @MainActor
+    func terminateApplication() {
+        guard !isTerminating else { return }
+        isTerminating = true
+        prepareForTermination()
+        log.event("terminateRequested")
+        onRequestTermination?()
+    }
+
+    /// 退出前的状态处理（幂等）：
+    /// - 停止引擎唤醒、事件总线与系统监视器，关闭倒计时定时器；
+    /// - 关闭全屏遮罩 / 悬浮卡 / 设置 / 引导 / 打赏窗口与主面板；
+    /// - 清理已投递与待投递的系统通知，避免退出后残留提醒；
+    /// - 将 WAL 落盘（业务写入本身已是同步事务，不丢数据）；
+    /// - 不修改用户设置与既有记录；内存中的待响应状态不落库，
+    ///   下次启动按当日 `reminder_events` 重建（不补发、不重复弹全屏）。
+    @MainActor
+    func prepareForTermination() {
+        guard !didPrepareTermination else { return }
+        didPrepareTermination = true
+        engine.cancelAllWakeups()
+        busTask?.cancel()
+        busTask = nil
+        sleepMonitor.stop()
+        frontmostMonitor.stop()
+        model?.stopTimers()
+        overlayController.dismissAllFullScreen()
+        overlayController.dismissFloatingCard()
+        settingsWindowController?.close()
+        onboardingController?.close()
+        donateWindowController?.close()
+        menuBarController.closePopover()
+        notificationService.clearAllNotifications()
+        try? database.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        log.event("terminationPrepared")
     }
 
     // MARK: 设置副作用
@@ -645,8 +689,6 @@ public enum SipMomentBootstrap {
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var container: AppContainer?
-    /// 只有右键「彻底退出」或致命启动失败才置 true；普通 ⌘Q / 关窗仅收起到后台。
-    private var allowTermination = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
@@ -659,8 +701,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let container = try AppContainer()
             self.container = container
-            container.onRequestTermination = { [weak self] in
-                self?.allowTermination = true
+            container.onRequestTermination = {
                 NSApp.terminate(nil)
             }
             installMainMenu()
@@ -672,51 +713,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: 主菜单与快捷键
 
-    /// 安装最小主菜单：菜单栏常驻（accessory）应用没有可见菜单栏，
-    /// 但仍需要主菜单来承接 ⌘, / ⌘W / ⌘Q / ⌘⌥Q 以及文本框的 ⌘C/⌘V/⌘A。
     @MainActor
     private func installMainMenu() {
-        let mainMenu = NSMenu()
-
-        // 应用菜单
-        let appItem = NSMenuItem()
-        mainMenu.addItem(appItem)
-        let appMenu = NSMenu()
-        appItem.submenu = appMenu
-
-        let settings = NSMenuItem(title: "设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
-        settings.target = self
-        appMenu.addItem(settings)
-        appMenu.addItem(.separator())
-
-        let collapseQ = NSMenuItem(title: "收起到后台", action: #selector(menuCollapseToBackground), keyEquivalent: "q")
-        collapseQ.target = self
-        appMenu.addItem(collapseQ)
-
-        let collapseW = NSMenuItem(title: "关闭窗口并收起", action: #selector(menuCollapseToBackground), keyEquivalent: "w")
-        collapseW.target = self
-        appMenu.addItem(collapseW)
-        appMenu.addItem(.separator())
-
-        let quit = NSMenuItem(title: "彻底退出饮刻", action: #selector(menuQuit), keyEquivalent: "q")
-        quit.keyEquivalentModifierMask = [.command, .option]
-        quit.target = self
-        appMenu.addItem(quit)
-
-        // 编辑菜单（文本框剪贴板/全选依赖）
-        let editItem = NSMenuItem()
-        mainMenu.addItem(editItem)
-        let editMenu = NSMenu(title: "编辑")
-        editItem.submenu = editMenu
-        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
-        editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-
-        NSApp.mainMenu = mainMenu
+        NSApp.mainMenu = AppMenuBuilder.make(
+            target: self,
+            openSettings: #selector(menuOpenSettings),
+            collapseToBackground: #selector(menuCollapseToBackground),
+            quit: #selector(menuQuit)
+        )
     }
 
     @MainActor @objc private func menuOpenSettings() {
@@ -727,19 +731,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         container?.collapseToBackground()
     }
 
+    /// ⌘Q：强制退出后台进程。与主面板「退出后台」按钮共用 `terminateApplication()`。
     @MainActor @objc private func menuQuit() {
-        allowTermination = true
-        NSApp.terminate(nil)
+        if let container = container {
+            container.terminateApplication()
+        } else {
+            NSApp.terminate(nil)
+        }
     }
 
-    /// ⌘Q 默认收起到后台常驻；只有菜单栏右键「彻底退出」授权后才真正退出。
-    /// 伦理红线：⌘Q 始终有响应（收起到后台，不困住用户），全屏遮罩期间同样可用。
+    /// 所有终止请求（⌘Q / 主面板「退出后台」/ 右键「退出后台」/ 系统注销）都真正退出，
+    /// 不再把 ⌘Q 拦截成「收起到后台」；退出前统一做状态清理（幂等）。
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if allowTermination { return .terminateNow }
-        Task { @MainActor [weak self] in
-            self?.container?.collapseToBackground()
+        MainActor.assumeIsolated {
+            container?.prepareForTermination()
         }
-        return .terminateCancel
+        return .terminateNow
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            container?.prepareForTermination()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -763,7 +776,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = .critical
         alert.addButton(withTitle: "退出")
         alert.runModal()
-        allowTermination = true
         NSApp.terminate(nil)
     }
 }

@@ -80,7 +80,8 @@ final class MenuBarController: NSObject {
     private let statusItem: NSStatusItem
     private var popoverController: PopoverController?
     private var model: AppModel?
-    /// 右键「彻底退出」的唯一出口：由 AppContainer 接到 AppDelegate 的授权退出闭包。
+    /// 右键「退出后台」的唯一出口：由 AppContainer 接到 `terminateApplication()`，
+    /// 与主面板「退出后台」按钮、⌘Q 共用同一条退出路径。
     var onQuitRequest: (() -> Void)?
 
     private var lastSnapshot: MenuBarSnapshot = .empty
@@ -128,7 +129,7 @@ final class MenuBarController: NSObject {
         menu.addItem(settings)
         menu.addItem(withTitle: "支持作者…", action: #selector(openDonateFromMenu), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "彻底退出", action: #selector(quitFromMenu), keyEquivalent: "")
+        let quit = NSMenuItem(title: "退出后台", action: #selector(quitFromMenu), keyEquivalent: "")
         quit.target = self
         menu.addItem(quit)
 

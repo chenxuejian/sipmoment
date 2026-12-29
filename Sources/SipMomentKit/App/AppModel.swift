@@ -423,11 +423,23 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: - 后台常驻
+    // MARK: - 后台常驻 / 退出后台
 
-    /// 收起到后台常驻（⌘Q / 关窗 / 底部按钮）。
+    /// 收起到后台常驻（主面板按钮 / ⌘H / ⌘W / 关窗），不退出进程。
     func collapseToBackground() {
         container?.collapseToBackground()
+    }
+
+    /// 退出后台进程（主面板「退出后台」按钮 / ⌘Q / 菜单栏右键「退出后台」）：
+    /// 与「收起到后台」不同，会停止后台调度并真正结束进程。
+    func quitFromBackground() {
+        container?.terminateApplication()
+    }
+
+    /// 退出前停止 UI 定时器（1Hz 倒计时刷新）。
+    func stopTimers() {
+        countdownTimer?.invalidate()
+        countdownTimer = nil
     }
 
     // MARK: - 一键静默 / 专注会话

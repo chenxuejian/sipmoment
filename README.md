@@ -15,7 +15,7 @@
 - **午休静默**：午休期间不生成检查点，进度保持上午段累计
 - **上下文静默**：会议白名单（按前台应用 Bundle ID）、睡眠/锁屏、空闲、手动暂停、达标后静默
 - **稍后提醒**：自定义稍后时间与次数上限，到上限记为错过
-- **后台常驻**：`⌘Q` / 关窗仅收起到后台并继续提醒；菜单栏右键「彻底退出」才真正退出
+- **后台常驻与退出后台**：主面板底部提供「收起到后台」与「退出后台」两个入口；`⌘H` / `⌘W` / 关窗仅收起到后台并继续提醒；`⌘Q`、主面板「退出后台」与菜单栏右键「退出后台」共用同一条退出路径，强制结束后台进程（退出前停止调度与监视器、关闭窗口与遮罩、清理通知并落盘 WAL；不修改设置与记录，下次启动按事件重建、不补发）
 - **12 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息、**提肛运动 / 盆底肌**，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关、设置间隔与提醒方式（单条「全屏强弹窗」开关）
 - **全屏遮罩强提醒**：默认只开 3 类（喝水 / 护眼 / 起身），每条提醒可独立开启或关闭「全屏强弹窗」（例如把「提肛运动」设为全屏强弹窗）；开启后到点先发系统通知、未响应再升级为全屏，未开启时使用默认提醒方式（系统通知 / 悬浮卡）。全屏渲染按 `request.taskID` 适配全部 12 类提醒（类别徽章 + 任务自身文案；喝水走 30/50/100 ml 三档按钮，其余任务走「已完成，继续工作」）。调度层按任务独立计算最小间隔（20–45 分钟）并做公平轮转：多条同时到期时最久未弹全屏的任务优先，已有全屏展示时不抢占，避免喝水提醒长期独占强弹窗。10 秒倒计时解锁、一键记录 / 完成、长按跳过；居中卡片式大字号布局（类别徽章 → 52pt 主标题 → 22pt 说明 → 96pt 倒计时 + 解锁进度条 → 主次按钮 → 长按跳过），层级清晰、美观大气
 - **一键静默与自动抑制**：支持静默 2 小时 / 恢复；会议白名单、专注会话 / 专注类应用前台、空闲、午休、睡眠锁屏、达标后自动抑制
@@ -146,7 +146,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **377 个用例 / 34 个测试套件全部通过**：
+当前 **380 个用例 / 35 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -184,6 +184,7 @@ swift build --disable-sandbox
 | OverlayQuickAdd | 全屏三档快捷饮水 / 悬浮卡点击关窗 / 非喝水布局 / 来源检查点动作 | 7 |
 | PerTaskStrongPopup | 单条提醒「全屏强弹窗」开关：模型兼容 / 持久化 / 触发路径 / 默认提醒回落 | 8 |
 | StrongPopupFairness | 强弹窗全类型公平轮转 / 按任务最小间隔 / 已升级互斥 / 每日上限不循环 / 引擎单次升级 | 6 |
+| AppMenu | 退出后台 ⌘Q / 收起到后台 ⌘H、⌘W / 设置 ⌘, / 终止委托不再拦截退出 | 3 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -260,6 +261,15 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 - **点击记录即时响应**：`AppModel.log` / `undoLast` 改用轻量 `refreshAfterIntakeChange()`（进度快照、菜单栏、历史、倒计时），不再在同步路径调用 `refreshDiagnostics()`（其 `recent(20)` 在千万行事件表上无索引全表扫描 + 临时排序，实测 3.1 秒）；诊断页打开时会自行刷新。
 - **事件表索引（Schema v2）**：`Migrations.currentVersion = 2`，新增 `idx_events_occurred ON reminder_events(occurred_at_utc)`，`recent(limit:)` 变为索引反向扫描（本机实测 0.05–0.14 ms）；`PersistenceTests` 断言 `EXPLAIN QUERY PLAN` 命中索引且无 `TEMP B-TREE`。
 
+### 退出后台与 ⌘Q（v2.11）
+
+- **统一退出入口**：主面板底部新增「退出后台」文字按钮，与 `⌘Q`、菜单栏右键「退出后台」共用 `AppContainer.terminateApplication()` 同一条路径；「收起到后台」保留在主面板、`⌘H`、`⌘W` 与关窗行为中，两者互不混淆。
+- **触发条件**：主面板按钮在面板打开时可点击；`⌘Q` 在 SipMoment 处于激活状态时生效（主面板 / 设置窗 / 引导页 / 打赏窗 / 全屏遮罩，全屏倒计时期间同样可强制退出），不注册系统级全局热键；应用仅驻留菜单栏未激活时，使用右键菜单「退出后台」或先打开主面板。
+- **交互行为**：点击按钮或按 `⌘Q` 立即退出，无二次确认（数据已同步落库，与 macOS 标准退出习惯一致）；不再把 `⌘Q` 拦截成「收起到后台」。`AppDelegate.applicationShouldTerminate` 统一返回 `.terminateNow`，所有终止来源一致。
+- **退出后的状态处理**：退出前幂等执行清理——取消引擎唤醒与事件总线、停止睡眠/空闲与前台监视器、关闭倒计时定时器、关闭全屏遮罩/悬浮卡/设置/引导/打赏窗口与主面板、清理已投递与待投递通知、执行 `PRAGMA wal_checkpoint(TRUNCATE)` 落盘；不修改用户设置与既有记录。进程结束后无菜单栏图标、无后台提醒；下次启动按当日 `reminder_events` 重建状态，不补发、不重复弹全屏，未响应项按响应窗口自然记为 `missed`。
+- **主菜单**：`AppMenuBuilder` 抽取主菜单构建：`⌘Q` 退出饮刻、`⌘H` / `⌘W` 收起到后台、`⌘,` 设置；`AppMenuTests` 锁定快捷键与动作绑定。
+- **实测验证**：隔离数据目录启动真实实例（`SIPMOMENT_DEBUG_OPEN=popover`）→ 以系统级 `CGEvent` 向其投递 `⌘Q` → 进程退出、仅保留正式实例；退出后 `sipmoment.sqlite-wal` 被截断为 0 字节（数据已并入主库），`PRAGMA integrity_check = ok`、迁移版本 `1,2` 保持完好。
+
 ## 隐私
 
 - **零网络**：应用自身不发送任何网络请求
@@ -293,7 +303,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 34 个套件（377 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 35 个套件（380 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh

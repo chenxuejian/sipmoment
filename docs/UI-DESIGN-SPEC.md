@@ -271,7 +271,7 @@
 | 快捷记录 | 动态重建按钮 | 按钮高 40，圆角 `radiusMd`，hover 提升到 `brandSoft` 底 |
 | 自定义输入 | 高 24，宽 ≥70 | 高 32，宽 ≥80，圆角 `radiusSm`，`monospacedDigit` |
 | 今日记录列表 | 表格 + 空态文案 | 保留表格；空态加 40pt `drop` 图标 + 「今天还没有记录」`caption` |
-| 底部 | 「收起到后台」与主操作同级 | 主操作「记录一杯」填充 `brand`；「收起到后台」降为 `textSecondary` 文字按钮，tooltip 说明右键可彻底退出 |
+| 底部 | 「收起到后台」与主操作同级 | 主操作「记录一杯」填充 `brand`；「收起到后台」「退出后台」降为 `textSecondary` 文字按钮，tooltip 分别说明常驻与退出（⌘Q） |
 
 ### 4.3 设置窗口（700×620 → 760×660，最小 680×560）
 
@@ -353,10 +353,10 @@
 | `Tab / Shift+Tab` | 焦点在可交互控件间顺序移动 | 所有窗口 |
 | `Return` | 触发默认按钮（保存 / 记录 / 确认） | 设置窗、Popover、全屏遮罩 |
 | `Esc` | 关闭 Popover / 设置窗 / 引导页 | 全屏遮罩**不**响应 Esc（保持长按跳过，防误触） |
-| `⌘,` | 打开设置 | 全局 |
-| `⌘W` | 收起窗口到后台 | 全局 |
-| `⌘Q` | 收起到后台（非退出） | 全局 |
-| `⌘⌥Q` | 彻底退出 | 全局 |
+| `⌘,` | 打开设置 | 全局（应用激活时） |
+| `⌘H` | 收起到后台（隐藏窗口常驻，不退出进程） | 全局（应用激活时） |
+| `⌘W` | 关闭窗口并收起 | 全局（应用激活时） |
+| `⌘Q` | 退出后台（强制结束后台进程，与主面板「退出后台」一致） | 全局（应用激活时） |
 
 > 焦点顺序按视觉从上到下、从左到右；`nextKeyView` 显式串联。
 
@@ -665,7 +665,7 @@
 - **窗口规格**：`DonateWindowController`（560×520 固定尺寸，标题「支持饮刻」，Esc 关闭）；标题 + 副标题（「完全自愿，不影响任何功能」）+ 两张并排收款码卡片（`surfaceCard` + `Radius.md` + `separatorStrong` 描边，图片框 228×228 等比缩放（收款码已裁剪为 760×760 正方形矩阵图））+ 底部浅灰说明「收款码为本地图片 · 零网络请求」；内容垂直居中，无多余留白。
 - **三处低调入口**：
   1. 主面板底部页脚「打赏」（`caption` 字号、`textTertiary` 浅灰、ghost 样式，位于「设置」与「收起到后台」之间，不抢主操作）；
-  2. 菜单栏右键菜单「支持作者…」（置于「设置…」与「彻底退出」之间）；
+  2. 菜单栏右键菜单「支持作者…」（置于「设置…」与「退出后台」之间）；
   3. 设置页「通用」Tab 操作行末尾浅灰小字「支持作者」。
 - **收起后台联动**：`collapseToBackground()` 同步关闭打赏窗口。
 - **README**：在末尾「支持作者」小节以并排表格嵌入 `docs/donate/wechat.jpg`、`docs/donate/alipay.jpg` 两张相对路径图片，位置靠后、不占据首屏。
@@ -745,3 +745,23 @@
 - 真实库清理：先备份至 `Backups/sipmoment-pre-cleanup-20261228.sqlite`（4.2 GB APFS 克隆），`DELETE FROM reminder_events WHERE kind='strictDailyCap'`（80 秒）+ `VACUUM`（0.7 秒）后：行数 13,931,197 → 517，文件 4.2 GB → 216 KB，`PRAGMA integrity_check = ok`。
 - 覆盖安装并启动 `/Applications/SipMoment.app`：v2 迁移自动应用（`schema_migrations` 新增 version 2，`user_version = 2`，`idx_events_occurred` 已建）；`EXPLAIN QUERY PLAN` 为 `SCAN reminder_events USING INDEX idx_events_occurred`（无临时 B-tree）；`recent(20)` 实测 0.053–0.139 ms（原 3.128 s）；点击记录同步路径相关查询均在 0.2 ms 内。
 - 启动后首条升级事件为 `standUp-2026-12-28-11:30`（`escalated`，11:36:56），不再是喝水独占；无新增 `strictDailyCap` 事件。
+
+---
+
+## 20. 落地记录（v2.11）：主界面「退出后台」入口与 ⌘Q 强制退出
+
+### 目标与规格
+用户要求：主界面提供「退出后台」功能入口；支持快捷键 `Command+Q` 强制退出后台进程；明确触发条件、交互行为与退出后的状态处理，并确保主界面入口与快捷键行为一致。
+
+### 实现
+- **统一退出入口**：`AppContainer.terminateApplication()` 作为唯一退出路径——主面板底部「退出后台」按钮（`PopoverView` → `AppModel.quitFromBackground()`）、主菜单 `⌘Q`（`AppDelegate.menuQuit`）、菜单栏右键「退出后台」全部调用它；`AppDelegate.applicationShouldTerminate` 不再拦截 `⌘Q` 为「收起到后台」，统一返回 `.terminateNow`。
+- **主菜单**：新增 `App/AppMenu.swift`（`AppMenuBuilder`）集中构建主菜单：`⌘Q` 退出饮刻、`⌘H` 收起到后台、`⌘W` 关闭窗口并收起、`⌘,` 设置；`⌘⌥Q` 旧别名移除。
+- **主面板页脚**：保留「收起到后台」（ghost 文字按钮，tooltip 说明常驻），新增「退出后台」（ghost 文字按钮，tooltip「退出饮刻后台进程（⌘Q），退出后不再提醒」，无障碍标签「退出后台」）；页脚顺序：设置 / 打赏 / 收起到后台 / 退出后台。
+- **触发条件**：主面板按钮在面板打开时可用；`⌘Q` 在应用激活时生效（主面板、设置窗、引导页、打赏窗、全屏遮罩；全屏倒计时期间同样可强制退出）；不注册系统级全局热键，仅驻留菜单栏未激活时通过右键「退出后台」或打开主面板触发。
+- **交互行为**：按钮与 `⌘Q` 均为立即退出，无二次确认；不再出现「按 ⌘Q 却只是收起」的不一致行为。`收起到后台` 仅由主面板按钮 / `⌘H` / `⌘W` / 关窗触发，隐藏窗口并继续常驻提醒。
+- **退出后的状态处理**：`prepareForTermination()`（幂等）在退出前执行：`engine.cancelAllWakeups()`、取消事件总线任务、停止 `SleepIdleMonitor` / `FrontmostAppMonitor`、停止 `AppModel` 倒计时定时器、`overlayController.dismissAllFullScreen()` + `dismissFloatingCard()`、关闭设置/引导/打赏窗口与主面板、`notificationService.clearAllNotifications()`（清除已投递与待投递通知）、`PRAGMA wal_checkpoint(TRUNCATE)` 落盘。不修改用户设置与既有记录；进程退出后无菜单栏图标、无后台唤醒；重新启动按当日 `reminder_events` 重建状态，不补发、不重复弹全屏，未响应项按响应窗口自然记为 `missed`。
+
+### 验证
+380 用例 / 35 套件全通过（新增 `AppMenuTests` 3 用例：⌘Q 绑定退出且不占用收起、⌘H/⌘W/⌘, 与动作独立、终止委托返回 `.terminateNow`）；`assert-no-network.sh` ALL PASS；`ui-snapshot.sh --no-shot` 11 场景全部存活；release universal 构建成功并覆盖安装 `/Applications/SipMoment.app`。
+
+- **真实实例 ⌘Q 验证**：用隔离数据目录（`SIPMOMENT_DATA_DIR=/tmp/...`、`SIPMOMENT_DEBUG_OPEN=popover`）启动真实 app 进程，再通过 `CGEvent.postToPid` 投递 `Command+Q`：进程立即退出（`pgrep` 仅剩正式实例），退出后 `sipmoment.sqlite-wal` 为 0 字节（`wal_checkpoint(TRUNCATE)` 生效、数据已并入主库），`PRAGMA integrity_check = ok`，`schema_migrations = 1,2`，测试数据保留、设置未被改动。

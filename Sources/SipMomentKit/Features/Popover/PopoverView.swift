@@ -351,7 +351,11 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         let settingsButton = SipButton.make("设置", style: .ghost, target: self, action: #selector(openSettings))
 
         let exitButton = SipButton.make("收起到后台", style: .ghost, target: self, action: #selector(collapseToBackground))
-        exitButton.toolTip = "收起到后台常驻运行；右键菜单栏图标可「彻底退出」"
+        exitButton.toolTip = "收起到后台常驻运行；点击「退出后台」或按 ⌘Q 可彻底退出"
+
+        let quitButton = SipButton.make("退出后台", style: .ghost, target: self, action: #selector(quitFromBackground))
+        quitButton.toolTip = "退出饮刻后台进程（⌘Q），退出后不再提醒"
+        quitButton.setAccessibilityLabel("退出后台")
 
         // 低调打赏入口：浅灰小字，不抢视觉焦点
         let donateButton = SipButton.make("打赏", style: .ghost, target: self, action: #selector(openDonate))
@@ -365,6 +369,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         footerRow.addArrangedSubview(makeSpacer())
         footerRow.addArrangedSubview(donateButton)
         footerRow.addArrangedSubview(exitButton)
+        footerRow.addArrangedSubview(quitButton)
         rootStack.addArrangedSubview(footerRow)
         footerRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
 
@@ -916,6 +921,10 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     @objc private func collapseToBackground() {
         model.collapseToBackground()
+    }
+
+    @objc private func quitFromBackground() {
+        model.quitFromBackground()
     }
 
     @objc private func silenceTwoHours() {

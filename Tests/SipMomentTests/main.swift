@@ -41,6 +41,7 @@ runner.add(WaterReminderAdjustmentsTests.suite)
 runner.add(OverlayQuickAddTests.suite)
 runner.add(PerTaskStrongPopupTests.suite)
 runner.add(StrongPopupFairnessTests.suite)
+runner.add(AppMenuTests.suite)
 
 let success = runner.run()
 exit(success ? 0 : 1)
