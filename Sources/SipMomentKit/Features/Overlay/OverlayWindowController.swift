@@ -18,6 +18,8 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
         /// 携带来源检查点 ID，避免多任务同时活跃时误操作到其他提醒
         case log(Int, checkpointID: String?)
         case complete(checkpointID: String?)
+        /// v2.12：聚合列表「全部完成」，一次处理组内全部检查点
+        case completeAll([String])
         case snooze(Int, checkpointID: String?)
         case skip(checkpointID: String?)
         case exitStrictMode
@@ -149,6 +151,10 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
             //    `dismissFullScreen` 幂等，状态机随后的二次关闭为安全空操作。
             self.onAction?(.log(amount, checkpointID: request.checkpointID))
             self.dismissFullScreen(windowID: request.windowID)
+        }
+        // v2.12 聚合模式：「全部完成」一次回调组内全部检查点，由 AppModel 逐个派发 userLogged。
+        viewModel.onCompleteAll = { [weak self] checkpointIDs in
+            self?.onAction?(.completeAll(checkpointIDs))
         }
         viewModel.onSnooze = { [weak self] in
             self?.onAction?(.snooze(request.snoozeMinutes, checkpointID: request.checkpointID))

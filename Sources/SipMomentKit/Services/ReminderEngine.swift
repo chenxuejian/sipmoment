@@ -151,6 +151,13 @@ final class ReminderEngine {
                     let earliest = last.addingTimeInterval(ReminderStateMachine.strongPopupIntervalSeconds(ctx.settings))
                     if earliest > escalateAt { escalateAt = earliest }
                 }
+                // v2.12 融合提醒：合并最小间隔内不重复弹聚合全屏，顺延升级时点
+                if wantsStrong,
+                   let remaining = ReminderStateMachine.mergeThrottleRemaining(
+                       lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx),
+                   remaining > escalateAt.timeIntervalSince(ctx.now) {
+                    escalateAt = ctx.now.addingTimeInterval(remaining)
+                }
                 // 最早允许时间超出响应窗口：本轮不升级，等待响应窗口自然结束
                 guard escalateAt < notifiedAt.addingTimeInterval(responseWindow) else { break }
                 desired[WakeupKey.escalate(id)] = escalateAt

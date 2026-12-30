@@ -149,6 +149,8 @@ final class AppModel: ObservableObject {
     private weak var container: AppContainer?
     /// 各提醒事项倒计时刷新定时器（1Hz，仅在值变化时向 UI 发送）。
     private var countdownTimer: Timer?
+    /// 系统外观变化观察者 token（用于移除通知）。
+    private var appearanceObserver: NSObjectProtocol?
 
     init(container: AppContainer) {
         self.container = container
@@ -158,10 +160,14 @@ final class AppModel: ObservableObject {
         self.launchAtLoginStatus = container.launchAtLoginService.status
         recomputeCountdowns()
         startCountdownTimer()
+        observeSystemAppearance()
     }
 
     deinit {
         countdownTimer?.invalidate()
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+        }
     }
 
     // MARK: - 各提醒事项实时倒计时
@@ -236,6 +242,34 @@ final class AppModel: ObservableObject {
         case .system: NSApp.appearance = nil
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    /// 监听系统深浅色切换（系统偏好设置 → 外观）。
+    ///
+    /// 系统切换时 `AppleInterfaceStyle` 偏好键变化触发本通知：
+    /// - 「跟随系统」模式：`NSApp.appearance` 为 nil，系统外观自动生效，这里只需重刷菜单栏与各界面；
+    /// - 「明亮/暗黑」手动覆盖模式：`NSApp.appearance` 被固定，系统切换不影响本应用外观，无需处理。
+    ///
+    /// 视图层（设置页 / 历史 / 诊断等）的 `ThemeView` 会随 `effectiveAppearance` 变化自动重设
+    /// 固化的 cgColor，这里负责应用级刷新（菜单栏图标等）。
+    private func observeSystemAppearance() {
+        appearanceObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let style = UserDefaults.standard.string(forKey: "AppleInterfaceStyle")
+                // 仅在「跟随系统」模式下响应系统切换；手动覆盖时外观由 NSApp.appearance 固定。
+                guard self.appearanceMode == .system else { return }
+                let isDark = style == "Dark"
+                let nowDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                guard isDark != nowDark else { return }
+                self.onAppearanceChanged?()
+                self.refreshAll()
+            }
         }
     }
 
@@ -423,6 +457,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// v2.12 聚合列表「全部完成」：逐个标记组内检查点完成（不记饮水量），
+    /// 每个检查点独立派发 `.userLogged`，由状态机置 `.completed` 终态并关闭对应全屏窗口。
+    func completeAll(checkpointIDs: [String]) {
+        guard let container = container else { return }
+        guard !checkpointIDs.isEmpty else { return }
+        Task { [engine = container.engine] in
+            for checkpointID in checkpointIDs {
+                await engine.handle(.userLogged(entryID: "wellness-complete-\(checkpointID)",
+                                                amountMl: 0,
+                                                checkpointID: checkpointID))
+            }
+        }
+    }
+
     // MARK: - 后台常驻 / 退出后台
 
     /// 收起到后台常驻（主面板按钮 / ⌘H / ⌘W / 关窗），不退出进程。
@@ -544,9 +592,12 @@ final class AppModel: ObservableObject {
             return false
         }
         do {
+            // 必须在 settingsStore.update 之前捕获 previous：update() 内部会把缓存替换为新值，
+            // 若在之后读取，previous 与 new 恒相等，外观等 diff 检查将永远失效（设置页切主题无效的根因）。
+            let previous = container.settingsStore.settings
             let saved = try container.settingsStore.update(candidate)
             settings = saved
-            container.applySettingsSideEffects(previous: container.settingsStore.settings, new: saved)
+            container.applySettingsSideEffects(previous: previous, new: saved)
             refreshAll()
             return true
         } catch {

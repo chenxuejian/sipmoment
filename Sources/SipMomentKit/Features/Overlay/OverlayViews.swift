@@ -38,6 +38,9 @@ final class FullScreenBreakView: NSView {
     private let badgeView = NSView()
     private let badgeIcon = NSImageView()
     private let badgeLabel = NSTextField(labelWithString: "")
+    private let summaryLabel = NSTextField(labelWithString: "")
+    private let mergedListView = NSView()
+    private let mergedStack = NSStackView()
     private let dividerView = NSView()
     private let countdownProgress = OverlayProgressBar()
     private let headlineLabel = NSTextField(wrappingLabelWithString: "")
@@ -113,6 +116,51 @@ final class FullScreenBreakView: NSView {
         detailLabel.lineBreakMode = .byWordWrapping
         detailLabel.isHidden = request.detail.isEmpty
 
+        // v2.12 聚合列表：顶部摘要「N 项待办」+ 逐项列表（合并组 >1 项时显示）
+        if let summary = request.mergedSummaryText {
+            summaryLabel.stringValue = summary
+            summaryLabel.font = SipTheme.Font.overlayHint
+            summaryLabel.textColor = SipTheme.Color.overlayBadgeTint
+            summaryLabel.alignment = .center
+            summaryLabel.translatesAutoresizingMaskIntoConstraints = false
+        } else {
+            summaryLabel.isHidden = true
+        }
+
+        mergedStack.orientation = .vertical
+        mergedStack.alignment = .leading
+        mergedStack.spacing = SipTheme.Space.s2
+        mergedStack.translatesAutoresizingMaskIntoConstraints = false
+        if request.isMerged {
+            for item in request.mergedItems {
+                let badge = TaskIDs.overlayBadge(for: item.taskID)
+                let icon = NSImageView()
+                icon.image = NSImage(systemSymbolName: badge.symbol, accessibilityDescription: nil)
+                icon.contentTintColor = SipTheme.Color.overlayBadgeTint
+                icon.setAccessibilityElement(false)
+                icon.translatesAutoresizingMaskIntoConstraints = false
+                icon.widthAnchor.constraint(equalToConstant: 18).isActive = true
+                icon.heightAnchor.constraint(equalToConstant: 18).isActive = true
+
+                let label = NSTextField(labelWithString: "\(badge.title) · \(item.confirmButtonTitle)")
+                label.font = SipTheme.Font.overlayDetail
+                label.textColor = SipTheme.Color.textOnOverlay
+                label.lineBreakMode = .byTruncatingTail
+
+                let row = NSStackView(views: [icon, label])
+                row.orientation = .horizontal
+                row.alignment = .centerY
+                row.spacing = SipTheme.Space.s3
+                row.translatesAutoresizingMaskIntoConstraints = false
+                mergedStack.addArrangedSubview(row)
+            }
+        }
+        mergedListView.wantsLayer = true
+        mergedListView.layer?.cornerRadius = SipTheme.Radius.md
+        mergedListView.translatesAutoresizingMaskIntoConstraints = false
+        mergedListView.addSubview(mergedStack)
+        mergedListView.isHidden = !request.isMerged
+
         // 倒计时数字
         countdownLabel.font = SipTheme.Font.overlayDisplay
         countdownLabel.textColor = SipTheme.Color.textOnOverlay
@@ -162,9 +210,11 @@ final class FullScreenBreakView: NSView {
         let isQuickAddMode = !quickOptions.isEmpty
 
         // 确认按钮（非喝水任务：品牌色填充；喝水三档模式下隐藏）
-        confirmButton.title = request.confirmButtonTitle ?? (request.shouldLogWater
-            ? ReminderConstants.quickAddTitle(request.confirmAmountMl)
-            : "已完成，继续工作")
+        confirmButton.title = request.isMerged
+            ? request.mergedConfirmTitle
+            : (request.confirmButtonTitle ?? (request.shouldLogWater
+                ? ReminderConstants.quickAddTitle(request.confirmAmountMl)
+                : "已完成，继续工作"))
         confirmButton.bezelStyle = .rounded
         confirmButton.controlSize = .large
         confirmButton.bezelColor = SipTheme.Color.brand
@@ -234,11 +284,14 @@ final class FullScreenBreakView: NSView {
             buttonArea = buttonRow
         }
 
-        // 中央卡片内容层级：徽章 → 标题 → 说明 → 分隔线 → 倒计时 → 进度条 → 提示 → 按钮 → 长按
+        // 中央卡片内容层级：徽章 → 标题 → 说明 → 聚合摘要/列表 → 分隔线 → 倒计时 → 进度条 → 提示 → 按钮 → 长按
+        // 聚合摘要与列表仅在合并模式显示；非合并模式隐藏（NSStackView 会跳过 hidden 子视图的间距）。
         let cardStack = NSStackView(views: [
             badgeView,
             headlineLabel,
             detailLabel,
+            summaryLabel,
+            mergedListView,
             dividerView,
             countdownLabel,
             countdownProgress,
@@ -252,6 +305,8 @@ final class FullScreenBreakView: NSView {
         cardStack.setCustomSpacing(SipTheme.Space.s5, after: badgeView)
         cardStack.setCustomSpacing(SipTheme.Space.s3, after: headlineLabel)
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: detailLabel)
+        cardStack.setCustomSpacing(SipTheme.Space.s3, after: summaryLabel)
+        cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: mergedListView)
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: dividerView)
         cardStack.setCustomSpacing(SipTheme.Space.s4, after: countdownLabel)
         cardStack.setCustomSpacing(SipTheme.Space.s3, after: countdownProgress)
@@ -291,6 +346,13 @@ final class FullScreenBreakView: NSView {
             badgeRow.trailingAnchor.constraint(equalTo: badgeView.trailingAnchor, constant: -14),
             badgeIcon.widthAnchor.constraint(equalToConstant: 18),
             badgeIcon.heightAnchor.constraint(equalToConstant: 18),
+
+            // 聚合列表容器（仅合并模式显示）
+            mergedListView.topAnchor.constraint(equalTo: mergedStack.topAnchor, constant: SipTheme.Space.s2),
+            mergedListView.bottomAnchor.constraint(equalTo: mergedStack.bottomAnchor, constant: SipTheme.Space.s2),
+            mergedListView.leadingAnchor.constraint(equalTo: mergedStack.leadingAnchor, constant: SipTheme.Space.s4),
+            mergedListView.trailingAnchor.constraint(equalTo: mergedStack.trailingAnchor, constant: -SipTheme.Space.s4),
+            mergedStack.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
 
             // 分隔线
             dividerView.widthAnchor.constraint(equalToConstant: 360),
@@ -376,7 +438,13 @@ final class FullScreenBreakView: NSView {
     }
 
     @objc private func confirmAction() {
-        viewModel.onConfirm?()
+        // 聚合模式：一次回调全部检查点，由 AppModel 逐个派发 userLogged；
+        // 单项模式：保持原有 onConfirm 回调。
+        if viewModel.request.isMerged {
+            viewModel.onCompleteAll?(viewModel.request.mergedItems.map(\.checkpointID))
+        } else {
+            viewModel.onConfirm?()
+        }
     }
 
     @objc private func quickAddAction(_ sender: NSButton) {
@@ -567,6 +635,10 @@ final class FloatingCardView: NSView {
         super.viewDidChangeEffectiveAppearance()
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = SipTheme.Color.surfaceElevated.cgColor
+            // 阴影含深色判断（Shadow.apply 内部按外观选色），外观切换后必须重设，否则残留旧外观阴影。
+            if let layer = layer {
+                SipTheme.Shadow.apply(SipTheme.Shadow.float, to: layer)
+            }
         }
     }
 

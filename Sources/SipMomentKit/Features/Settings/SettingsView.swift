@@ -95,6 +95,9 @@ final class SettingsView: NSViewController {
         table[.standUpInterval] = numberOptions([30, 45, 60, 90], unit: "分钟")
         table[.standUpDuration] = numberOptions([30, 60, 90, 120], unit: "秒")
         table[.strongPopupMinInterval] = numberOptions([20, 30, 45], unit: "分钟")
+        table[.mergeWindowMinutes] = numberOptions([30, 60, 90, 120], unit: "分钟")
+        table[.mergeMaxItems] = numberOptions([2, 3, 4, 5], unit: "条")
+        table[.mergeMinIntervalMinutes] = numberOptions([15, 30, 45, 60], unit: "分钟")
 
         let taskOptions = numberOptions([15, 20, 25, 30, 45, 60, 90, 120, 180, 240], unit: "分钟")
         for (taskID, _) in wellnessTaskOrder {
@@ -118,9 +121,10 @@ final class SettingsView: NSViewController {
 
     override func loadView() {
         let frame = NSRect(x: 0, y: 0, width: 760, height: 660)
-        view = NSView(frame: frame)
-        view.wantsLayer = true
-        view.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
+        // ThemeView：外观切换（系统深浅色 / 手动明亮暗黑）时自动重设固化颜色
+        let rootView = ThemeView(frame: frame)
+        rootView.backgroundColor = SipTheme.Color.surfaceWindow
+        view = rootView
 
         setupUI()
         reloadFromSettings()
@@ -180,10 +184,9 @@ final class SettingsView: NSViewController {
         }
 
         // 分隔线
-        let divider = NSView()
+        let divider = ThemeView()
         divider.translatesAutoresizingMaskIntoConstraints = false
-        divider.wantsLayer = true
-        divider.layer?.backgroundColor = SipTheme.Color.separator.cgColor
+        divider.backgroundColor = SipTheme.Color.separator
         view.addSubview(divider)
 
         // 底部：保存提示 + 还原 / 保存
@@ -334,6 +337,9 @@ final class SettingsView: NSViewController {
         case .standUpInterval: return String(draft.reminder.standUpIntervalMinutes)
         case .standUpDuration: return String(draft.reminder.standUpDurationSeconds)
         case .strongPopupMinInterval: return String(draft.reminder.strongPopupMinIntervalMinutes)
+        case .mergeWindowMinutes: return String(draft.reminder.mergeWindowMinutes)
+        case .mergeMaxItems: return String(draft.reminder.mergeMaxItems)
+        case .mergeMinIntervalMinutes: return String(draft.reminder.mergeMinIntervalMinutes)
         case .taskInterval(let taskID):
             return String(draft.reminder.taskConfigs[taskID]?.intervalMinutes ?? 30)
         }
@@ -641,6 +647,12 @@ final class SettingsView: NSViewController {
             if let v = Int(value) { draft.reminder.standUpDurationSeconds = v }
         case .strongPopupMinInterval:
             if let v = Int(value) { draft.reminder.strongPopupMinIntervalMinutes = v }
+        case .mergeWindowMinutes:
+            if let v = Int(value) { draft.reminder.mergeWindowMinutes = v }
+        case .mergeMaxItems:
+            if let v = Int(value) { draft.reminder.mergeMaxItems = v }
+        case .mergeMinIntervalMinutes:
+            if let v = Int(value) { draft.reminder.mergeMinIntervalMinutes = v }
         case .taskInterval(let taskID):
             if let v = Int(value), var config = draft.reminder.taskConfigs[taskID] {
                 config.intervalMinutes = v

@@ -131,13 +131,12 @@ extension SettingsView {
         fillWidth: Bool = true,
         spacing: CGFloat = SipTheme.Space.s3
     ) -> NSView {
-        let card = NSView()
+        let card = ThemeView()
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.wantsLayer = true
         card.layer?.cornerRadius = SipTheme.Radius.md
         card.layer?.borderWidth = 1
-        card.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
-        card.layer?.borderColor = SipTheme.Color.separatorStrong.cgColor
+        card.backgroundColor = SipTheme.Color.surfaceCard
+        card.borderColor = SipTheme.Color.separatorStrong
 
         let stack = makeStack(orientation: .vertical, spacing: spacing, alignment: .leading)
         if !title.isEmpty {
@@ -175,9 +174,8 @@ extension SettingsView {
 
     /// 可滚动 Tab 容器：分组卡片置于 surfaceWindow 背景上，窗口缩小时仍可滚动查看。
     private func makeScrollTab(_ content: NSStackView) -> NSView {
-        let container = NSView()
-        container.wantsLayer = true
-        container.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
+        let container = ThemeView()
+        container.backgroundColor = SipTheme.Color.surfaceWindow
 
         let scrollView = NSScrollView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
@@ -375,16 +373,15 @@ extension SettingsView {
         let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
 
         // 表头说明条
-        let hint = NSTextField(wrappingLabelWithString: "每条提醒可独立开启「全屏强弹窗」：开启后到点先发系统通知，未响应再升级为全屏强弹窗；未开启时使用默认提醒方式（系统通知 / 悬浮卡）。默认只开喝水 / 护眼 / 起身，两次全屏之间至少间隔 20–45 分钟。")
+        let hint = NSTextField(wrappingLabelWithString: "每条提醒可独立开启「全屏强弹窗」：开启后到点先发系统通知，未响应再升级为全屏强弹窗；未开启时使用默认提醒方式（系统通知 / 悬浮卡）。默认只开喝水 / 护眼 / 起身，两次全屏之间至少间隔 20–45 分钟。融合提醒：时间窗口内到期的多条提醒会合并为一次聚合全屏展示，避免频繁打断；合并最小间隔内不重复弹聚合全屏。")
         hint.font = SipTheme.Font.caption
         hint.textColor = SipTheme.Color.textSecondary
         hint.maximumNumberOfLines = 3
         hint.translatesAutoresizingMaskIntoConstraints = false
-        let hintBox = NSView()
+        let hintBox = ThemeView()
         hintBox.translatesAutoresizingMaskIntoConstraints = false
-        hintBox.wantsLayer = true
         hintBox.layer?.cornerRadius = SipTheme.Radius.sm
-        hintBox.layer?.backgroundColor = SipTheme.Color.surfaceSunken.cgColor
+        hintBox.backgroundColor = SipTheme.Color.surfaceSunken
         hintBox.addSubview(hint)
         NSLayoutConstraint.activate([
             hint.topAnchor.constraint(equalTo: hintBox.topAnchor, constant: SipTheme.Space.s2),
@@ -403,6 +400,9 @@ extension SettingsView {
             hintBox,
             formRow("", control: makeCheckbox(title: "启用全屏强弹窗（总开关）", kind: .strongPopupsEnabled)),
             formRow("最小间隔", control: makeChoicePopup(key: .strongPopupMinInterval, width: 120), key: .strongPopupMinInterval),
+            formRow("合并时间窗口", control: makeChoicePopup(key: .mergeWindowMinutes, width: 120), key: .mergeWindowMinutes),
+            formRow("单次最多合并", control: makeChoicePopup(key: .mergeMaxItems, width: 120), key: .mergeMaxItems),
+            formRow("合并最小间隔", control: makeChoicePopup(key: .mergeMinIntervalMinutes, width: 120), key: .mergeMinIntervalMinutes),
             formRow("", control: makeCheckbox(title: "会议 / 演示时自动抑制", kind: .suppressDuringMeetings)),
             formRow("", control: makeCheckbox(title: "专注时自动抑制（专注会话 / IDE 前台）", kind: .suppressDuringFocus)),
             formRow("一键静默", control: silenceRow),
@@ -465,11 +465,10 @@ extension SettingsView {
             topRow.widthAnchor.constraint(equalTo: rowStack.widthAnchor).isActive = true
             bottomRow.widthAnchor.constraint(equalTo: rowStack.widthAnchor).isActive = true
 
-            let container = NSView()
+            let container = ThemeView()
             container.translatesAutoresizingMaskIntoConstraints = false
-            container.wantsLayer = true
             container.layer?.cornerRadius = SipTheme.Radius.sm
-            container.layer?.backgroundColor = SipTheme.Color.surfaceSunken.cgColor
+            container.backgroundColor = SipTheme.Color.surfaceSunken
             container.addSubview(rowStack)
             NSLayoutConstraint.activate([
                 rowStack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: SipTheme.Space.s3),

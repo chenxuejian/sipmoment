@@ -36,6 +36,8 @@ final class BreakViewModel: NSObject {
     var onConfirm: (() -> Void)?
     /// 点击三档容量按钮回调（参数为所选 ml）；喝水三档模式使用。
     var onQuickLog: ((Int) -> Void)?
+    /// v2.12：聚合列表「全部完成」回调（参数为组内全部检查点 ID）。
+    var onCompleteAll: (([String]) -> Void)?
     var onSnooze: (() -> Void)?
     var onSkip: (() -> Void)?
     var onExitStrictMode: (() -> Void)?

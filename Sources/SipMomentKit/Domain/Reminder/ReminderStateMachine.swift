@@ -46,6 +46,8 @@ public struct ReduceContext {
     public var lastStrongPopupAt: Date?
     /// 每个任务最近一次全屏强弹窗时间：最小间隔按任务独立计算，避免喝水提醒长期独占
     public var lastStrongPopupAtByTask: [TaskID: Date]
+    /// v2.12：最近一次合并展示（聚合全屏）时间，用于合并提醒最小间隔
+    public var lastMergedPopupAt: Date?
 
     public init(now: Date,
                 schedule: WorkSchedule,
@@ -61,7 +63,8 @@ public struct ReduceContext {
                 interruptionReason: MissReason?,
                 copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?,
                 lastStrongPopupAt: Date? = nil,
-                lastStrongPopupAtByTask: [TaskID: Date] = [:]) {
+                lastStrongPopupAtByTask: [TaskID: Date] = [:],
+                lastMergedPopupAt: Date? = nil) {
         self.now = now
         self.schedule = schedule
         self.settings = settings
@@ -77,6 +80,7 @@ public struct ReduceContext {
         self.copyProvider = copyProvider
         self.lastStrongPopupAt = lastStrongPopupAt
         self.lastStrongPopupAtByTask = lastStrongPopupAtByTask
+        self.lastMergedPopupAt = lastMergedPopupAt
     }
 }
 
@@ -227,7 +231,11 @@ public enum ReminderStateMachine {
             let copy = policy.fullScreenCopy
             let countdown = max(0, copy?.countdownSeconds ?? Int(ReminderConstants.strictUnlockDelaySeconds))
             let unlockableAt = ctx.now.addingTimeInterval(TimeInterval(countdown))
-            s[id] = .escalated(windowID: windowID, shownAt: ctx.now, unlockableAt: unlockableAt)
+
+            // v2.12 融合提醒：收集同窗口、同状态、允许强弹窗的已通知候选，合并为一组。
+            // 组内全部置为 escalated，只发一个聚合 FullScreenRequest（避免每隔几分钟弹一次全屏）。
+            let group = Self.mergeCandidates(triggerID: id, states: s, ctx: ctx)
+                ?? MergeGroup(items: [cp])
 
             let goal = ctx.settings.goal.dailyGoalMl
             let expected = ExpectedIntakeCalculator.expected(at: ctx.now, goalMl: goal,
@@ -240,6 +248,9 @@ public enum ReminderStateMachine {
 
             let isWater = cp.taskID == TaskIDs.water
             let quickOptions = isWater ? ReminderConstants.quickAddAmounts : []
+            // 聚合列表条目（仅合并组含多项时非空；单项组保持原有单提醒 UI）
+            let mergedItems = group.items.count > 1 ? Self.mergedItems(for: group, ctx: ctx) : []
+
             let request: FullScreenRequest
             if let copy = copy {
                 request = FullScreenRequest(
@@ -257,7 +268,8 @@ public enum ReminderStateMachine {
                     allowsLongPressSkip: copy.allowsLongPressSkip,
                     allowsExitStrictMode: copy.allowsExitStrictMode,
                     shouldLogWater: copy.shouldLogWater,
-                    quickAddMlOptions: quickOptions
+                    quickAddMlOptions: quickOptions,
+                    mergedItems: mergedItems
                 )
             } else {
                 request = FullScreenRequest(
@@ -270,20 +282,28 @@ public enum ReminderStateMachine {
                     unlockableAt: unlockableAt,
                     confirmAmountMl: isWater ? ReminderConstants.quickAddAmounts[0] : ReminderConstants.quickActionAmountMl,
                     snoozeMinutes: ReminderConstants.notificationSnoozeMinutes,
-                    quickAddMlOptions: quickOptions
+                    quickAddMlOptions: quickOptions,
+                    mergedItems: mergedItems
                 )
             }
             fx.append(.presentFullScreen(request))
             fx.append(.noteStrictEscalation(taskID: cp.taskID))
+
+            // 组内全部检查点置为 escalated，并各自登记事件（主任务用 trigger 的 snoozeCount）
+            for member in group.items {
+                s[member.id] = .escalated(windowID: windowID, shownAt: ctx.now, unlockableAt: unlockableAt)
+                fx.append(.persist(record(cp: member, kind: "escalated",
+                                          before: "notified", after: "escalated",
+                                          ctx: ctx,
+                                          snoozeCount: member.id == id ? count : nil)))
+            }
+
             fx.append(.cancelWakeup(key: WakeupKey.window(id)))
             // 全屏也需要一个响应窗口（解锁后 10 分钟）
             fx.append(.scheduleWakeup(
                 at: unlockableAt.addingTimeInterval(TimeInterval(ReminderConstants.responseWindowMinutes * 60)),
                 key: WakeupKey.window(id)
             ))
-            fx.append(.persist(record(cp: cp, kind: "escalated",
-                                      before: "notified", after: "escalated",
-                                      ctx: ctx, snoozeCount: count)))
             fx.append(.refreshProgress)
 
         // MARK: 用户记录（喝了）
@@ -876,6 +896,89 @@ public enum ReminderStateMachine {
         let remaining = interval - ctx.now.timeIntervalSince(last)
         // 允许 1 秒时钟误差，避免排期刚好到点时被误判为仍在限流窗口内
         return remaining > 1.0 ? remaining : nil
+    }
+
+    // MARK: - 融合提醒（v2.12）
+
+    /// 两次合并展示之间的最小间隔（秒）。
+    public static func mergeIntervalSeconds(_ settings: AppSettings) -> TimeInterval {
+        TimeInterval(max(10, min(120, settings.reminder.mergeMinIntervalMinutes)) * 60)
+    }
+
+    /// 距离下一次允许合并展示还需等待的秒数；已允许或从未合并过返回 nil。
+    public static func mergeThrottleRemaining(lastMergedPopupAt: Date?, ctx: ReduceContext) -> TimeInterval? {
+        guard let last = lastMergedPopupAt else { return nil }
+        let interval = mergeIntervalSeconds(ctx.settings)
+        let remaining = interval - ctx.now.timeIntervalSince(last)
+        return remaining > 1.0 ? remaining : nil
+    }
+
+    /// 收集与 `triggerID` 同窗口、同状态、允许强弹窗的已通知候选，合并为一组。
+    ///
+    /// 返回的 `MergeGroup` 已按 `mergePriority` 降序、`at` 升序排列，`items[0]` 为主任务。
+    /// 窗口为 `settings.reminder.mergeWindowMinutes` 分钟；`mergeEnabled` 关闭或窗口内
+    /// 只有触发项本身时返回单元素组（保持原有单项升级行为）。
+    public static func mergeCandidates(triggerID: String,
+                                       states: [String: ReminderState],
+                                       ctx: ReduceContext) -> MergeGroup? {
+        guard let triggerCP = checkpoint(id: triggerID, ctx: ctx),
+              case .notified = states[triggerID] ?? .planned else { return nil }
+        let reminder = ctx.settings.reminder
+        guard reminder.mergeEnabled else {
+            // 合并关闭：只升级触发项本身（保持原有行为）
+            return MergeGroup(items: [triggerCP])
+        }
+
+        let window = TimeInterval(max(0, reminder.mergeWindowMinutes) * 60)
+        let limit = max(1, reminder.mergeMaxItems)
+
+        var members: [MergeCandidate] = []
+        var seen = Set<String>()
+        for (cid, state) in states {
+            guard case .notified = state,
+                  let cp = checkpoint(id: cid, ctx: ctx) else { continue }
+            guard seen.insert(cid).inserted else { continue }
+            let pol = policy(for: cp, ctx: ctx)
+            let strong = pol.strongPopup && ctx.settings.reminder.strongPopupsEnabled
+            let legacy = ctx.settings.strictMode && pol.allowsEscalation
+            guard strong || legacy else { continue }
+            let delta = abs(cp.at.timeIntervalSince(triggerCP.at))
+            guard delta <= window else { continue }
+            members.append(MergeCandidate(checkpoint: cp, state: state, mergePriority: pol.mergePriority))
+        }
+        guard !members.isEmpty else { return nil }
+
+        // 贪心分组：从触发项开始，按时间排序后取窗口内同状态候选
+        let sorted = members.sorted {
+            if $0.checkpoint.at != $1.checkpoint.at { return $0.checkpoint.at < $1.checkpoint.at }
+            if $0.mergePriority != $1.mergePriority { return $0.mergePriority > $1.mergePriority }
+            return $0.checkpoint.id < $1.checkpoint.id
+        }
+        var bucket: [MergeCandidate] = [sorted[0]]
+        for cand in sorted.dropFirst() {
+            let delta = abs(cand.checkpoint.at.timeIntervalSince(triggerCP.at))
+            let sameState = cand.state.mergeKind == (states[triggerID]!.mergeKind)
+            if delta <= window && sameState { bucket.append(cand) } else { break }
+        }
+        let chosen = Array(bucket.sorted {
+            if $0.mergePriority != $1.mergePriority { return $0.mergePriority > $1.mergePriority }
+            return $0.checkpoint.at < $1.checkpoint.at
+        }.prefix(limit))
+        return MergeGroup(items: chosen.map(\.checkpoint))
+    }
+
+    /// 聚合列表条目：为合并组内每个检查点构造一个 `MergedReminderItem`。
+    public static func mergedItems(for group: MergeGroup, ctx: ReduceContext) -> [MergedReminderItem] {
+        group.items.compactMap { cp in
+            guard let pol = ctx.policies[cp.taskID] else { return nil }
+            let copy = pol.fullScreenCopy
+            return MergedReminderItem(
+                checkpointID: cp.id,
+                taskID: cp.taskID,
+                allowsStrongPopup: pol.strongPopup && ctx.settings.reminder.strongPopupsEnabled,
+                shouldLogWater: copy?.shouldLogWater ?? (cp.taskID == TaskIDs.water),
+                confirmButtonTitle: copy?.confirmButtonTitle ?? "已完成，继续工作")
+        }
     }
 
     /// 在同时到期的 `notified` 提醒中选出应升级的一条：

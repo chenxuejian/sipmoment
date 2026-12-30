@@ -152,6 +152,15 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
     /// 悬浮卡关闭后静默小时数（P1-03）
     public var floatingCardSuppressHours: Int = 24
 
+    // MARK: v2.12：融合提醒（合并窗口 / 单次最多合并条数 / 合并提醒最小间隔）
+
+    /// 合并时间窗口（分钟）：候选检查点相差 ≤ 此窗口才可合并为一次展示。
+    public var mergeWindowMinutes: Int = 90
+    /// 单次最多合并条数：组内超过此数量的部分不丢弃，各自单独成组。
+    public var mergeMaxItems: Int = 3
+    /// 合并提醒最小间隔（分钟）：两次合并展示之间的最小间隔，避免频繁聚合打断。
+    public var mergeMinIntervalMinutes: Int = 30
+
     // MARK: v2：健康提醒（A/B/C 分层 + 强弹窗限流 + 一键静默）
 
     /// 全屏强弹窗总开关（默认开启；关闭后所有提醒均使用默认提醒方式）
@@ -198,6 +207,7 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         case eyeRestEnabled, eyeRestIntervalMinutes, eyeRestDurationSeconds
         case standUpEnabled, standUpIntervalMinutes, standUpDurationSeconds
         case floatingCardSuppressHours
+        case mergeWindowMinutes, mergeMaxItems, mergeMinIntervalMinutes
         case strongPopupsEnabled, strongPopupMinIntervalMinutes, strongPopupTaskIDs
         case silenceAllUntil, suppressDuringMeetings, suppressDuringFocus, taskConfigs
     }
@@ -223,6 +233,9 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         standUpIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .standUpIntervalMinutes) ?? d.standUpIntervalMinutes
         standUpDurationSeconds = try c.decodeIfPresent(Int.self, forKey: .standUpDurationSeconds) ?? d.standUpDurationSeconds
         floatingCardSuppressHours = try c.decodeIfPresent(Int.self, forKey: .floatingCardSuppressHours) ?? d.floatingCardSuppressHours
+        mergeWindowMinutes = try c.decodeIfPresent(Int.self, forKey: .mergeWindowMinutes) ?? d.mergeWindowMinutes
+        mergeMaxItems = try c.decodeIfPresent(Int.self, forKey: .mergeMaxItems) ?? d.mergeMaxItems
+        mergeMinIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .mergeMinIntervalMinutes) ?? d.mergeMinIntervalMinutes
         strongPopupsEnabled = try c.decodeIfPresent(Bool.self, forKey: .strongPopupsEnabled) ?? d.strongPopupsEnabled
         strongPopupMinIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .strongPopupMinIntervalMinutes) ?? d.strongPopupMinIntervalMinutes
         silenceAllUntil = try c.decodeIfPresent(Date.self, forKey: .silenceAllUntil)
@@ -264,6 +277,9 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         try c.encode(standUpIntervalMinutes, forKey: .standUpIntervalMinutes)
         try c.encode(standUpDurationSeconds, forKey: .standUpDurationSeconds)
         try c.encode(floatingCardSuppressHours, forKey: .floatingCardSuppressHours)
+        try c.encode(mergeWindowMinutes, forKey: .mergeWindowMinutes)
+        try c.encode(mergeMaxItems, forKey: .mergeMaxItems)
+        try c.encode(mergeMinIntervalMinutes, forKey: .mergeMinIntervalMinutes)
         try c.encode(strongPopupsEnabled, forKey: .strongPopupsEnabled)
         try c.encode(strongPopupMinIntervalMinutes, forKey: .strongPopupMinIntervalMinutes)
         try c.encode(strongPopupTaskIDs, forKey: .strongPopupTaskIDs)
@@ -443,6 +459,9 @@ public enum SettingsField: String, Hashable, Sendable, CaseIterable {
     case eyeRestInterval
     case standUpInterval
     case strongPopupMinInterval
+    case mergeWindowMinutes
+    case mergeMaxItems
+    case mergeMinIntervalMinutes
     case taskInterval
 
     public var displayName: String {
@@ -464,6 +483,9 @@ public enum SettingsField: String, Hashable, Sendable, CaseIterable {
         case .eyeRestInterval: return "护眼间隔"
         case .standUpInterval: return "起身间隔"
         case .strongPopupMinInterval: return "强弹窗最小间隔"
+        case .mergeWindowMinutes: return "合并时间窗口"
+        case .mergeMaxItems: return "单次最多合并"
+        case .mergeMinIntervalMinutes: return "合并最小间隔"
         case .taskInterval: return "提醒间隔"
         }
     }
@@ -524,6 +546,15 @@ public enum SettingsValidator {
         }
         if !(20...45).contains(reminder.strongPopupMinIntervalMinutes) {
             errors[.strongPopupMinInterval] = "强弹窗最小间隔必须在 20–45 分钟之间"
+        }
+        if !(5...180).contains(reminder.mergeWindowMinutes) {
+            errors[.mergeWindowMinutes] = "合并时间窗口必须在 5–180 分钟之间"
+        }
+        if !(1...10).contains(reminder.mergeMaxItems) {
+            errors[.mergeMaxItems] = "单次最多合并必须在 1–10 之间"
+        }
+        if !(10...120).contains(reminder.mergeMinIntervalMinutes) {
+            errors[.mergeMinIntervalMinutes] = "合并最小间隔必须在 10–120 分钟之间"
         }
         if let offending = reminder.taskConfigs.first(where: { !(5...240).contains($0.value.intervalMinutes) }) {
             errors[.taskInterval] = "提醒间隔必须在 5–240 分钟之间（\(offending.key)）"

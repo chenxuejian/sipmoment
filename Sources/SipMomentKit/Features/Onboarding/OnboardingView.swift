@@ -80,9 +80,10 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
 
     override func loadView() {
         let frame = NSRect(x: 0, y: 0, width: 560, height: 500)
-        view = NSView(frame: frame)
-        view.wantsLayer = true
-        view.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
+        // ThemeView：外观切换时自动重设固化颜色
+        let rootView = ThemeView(frame: frame)
+        rootView.backgroundColor = SipTheme.Color.surfaceWindow
+        view = rootView
 
         setupUI()
         subscribe()
@@ -187,10 +188,9 @@ final class OnboardingView: NSViewController, NSTextFieldDelegate {
     // MARK: - 通用控件工厂
 
     private func makeDivider() -> NSView {
-        let divider = NSView()
+        let divider = ThemeView()
         divider.translatesAutoresizingMaskIntoConstraints = false
-        divider.wantsLayer = true
-        divider.layer?.backgroundColor = SipTheme.Color.separator.cgColor
+        divider.backgroundColor = SipTheme.Color.separator
         return divider
     }
 

@@ -55,9 +55,10 @@ final class DiagnosticsView: NSViewController {
 
     override func loadView() {
         let frame = NSRect(x: 0, y: 0, width: 640, height: 480)
-        view = NSView(frame: frame)
-        view.wantsLayer = true
-        view.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
+        // ThemeView：外观切换时自动重设固化颜色
+        let rootView = ThemeView(frame: frame)
+        rootView.backgroundColor = SipTheme.Color.surfaceCard
+        view = rootView
 
         setupUI()
         subscribe()

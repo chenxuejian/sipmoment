@@ -107,6 +107,7 @@ enum OverlayQuickAddTests {
                         switch action {
                         case .log(let ml, _): actions.append("log(\(ml))")
                         case .complete(let checkpointID): actions.append("complete(\(checkpointID ?? "nil"))")
+                        case .completeAll(let ids): actions.append("completeAll(\(ids.joined(separator: ",")))")
                         case .snooze(let m, _): actions.append("snooze(\(m))")
                         case .skip(_): actions.append("skip")
                         case .exitStrictMode: actions.append("exit")
@@ -183,6 +184,7 @@ enum OverlayQuickAddTests {
                         switch action {
                         case .log(let ml, _): actions.append("log(\(ml))")
                         case .complete(let checkpointID): actions.append("complete(\(checkpointID ?? "nil"))")
+                        case .completeAll(let ids): actions.append("completeAll(\(ids.joined(separator: ",")))")
                         case .snooze(let m, _): actions.append("snooze(\(m))")
                         case .skip(_): actions.append("skip")
                         case .exitStrictMode: actions.append("exit")

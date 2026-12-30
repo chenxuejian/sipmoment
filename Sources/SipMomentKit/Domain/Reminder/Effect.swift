@@ -77,6 +77,30 @@ public struct Delivery: Equatable, Sendable {
 
 // MARK: - 全屏严格模式请求
 
+/// 聚合列表中的单个条目（v2.12 融合提醒）。
+public struct MergedReminderItem: Equatable, Sendable {
+    public let checkpointID: String
+    public let taskID: TaskID
+    /// 该条目是否允许全屏强弹窗（用于 UI 决定「全部完成」是否包含它）
+    public let allowsStrongPopup: Bool
+    /// 该条目是否记录饮水量（饮水项为 true，其他为 false）
+    public let shouldLogWater: Bool
+    /// 该条目主按钮文案（如「已完成，继续工作」）
+    public let confirmButtonTitle: String
+
+    public init(checkpointID: String,
+                taskID: TaskID,
+                allowsStrongPopup: Bool,
+                shouldLogWater: Bool,
+                confirmButtonTitle: String) {
+        self.checkpointID = checkpointID
+        self.taskID = taskID
+        self.allowsStrongPopup = allowsStrongPopup
+        self.shouldLogWater = shouldLogWater
+        self.confirmButtonTitle = confirmButtonTitle
+    }
+}
+
 public struct FullScreenRequest: Equatable, Sendable {
     public let windowID: WindowID
     public let checkpointID: String
@@ -100,6 +124,8 @@ public struct FullScreenRequest: Equatable, Sendable {
     public let shouldLogWater: Bool
     /// 快捷饮水容量档位（非空时全屏展示三档快捷按钮，替代单一确认按钮）
     public let quickAddMlOptions: [Int]
+    /// v2.12：聚合列表条目（非空时全屏展示聚合列表 + 「全部完成」主按钮）
+    public let mergedItems: [MergedReminderItem]
 
     public init(windowID: WindowID,
                 checkpointID: String,
@@ -115,7 +141,8 @@ public struct FullScreenRequest: Equatable, Sendable {
                 allowsLongPressSkip: Bool = true,
                 allowsExitStrictMode: Bool = true,
                 shouldLogWater: Bool = true,
-                quickAddMlOptions: [Int] = []) {
+                quickAddMlOptions: [Int] = [],
+                mergedItems: [MergedReminderItem] = []) {
         self.windowID = windowID
         self.checkpointID = checkpointID
         self.taskID = taskID
@@ -131,6 +158,7 @@ public struct FullScreenRequest: Equatable, Sendable {
         self.allowsExitStrictMode = allowsExitStrictMode
         self.shouldLogWater = shouldLogWater
         self.quickAddMlOptions = quickAddMlOptions
+        self.mergedItems = mergedItems
     }
 
     /// 实际生效的全屏快捷饮水档位：喝水任务即使构造时未显式传值也回退到统一三档。
@@ -138,6 +166,17 @@ public struct FullScreenRequest: Equatable, Sendable {
         if !quickAddMlOptions.isEmpty { return quickAddMlOptions }
         return taskID == TaskIDs.water ? ReminderConstants.quickAddAmounts : []
     }
+
+    /// v2.12：是否为聚合列表模式（合并了多个提醒）。
+    public var isMerged: Bool { !mergedItems.isEmpty }
+
+    /// v2.12：聚合列表顶部摘要文案（如「3 项待办」）。
+    public var mergedSummaryText: String? {
+        isMerged ? "\(mergedItems.count) 项待办" : nil
+    }
+
+    /// v2.12：聚合列表主按钮文案（饮水项保留三档独立记录，其余走「全部完成」）。
+    public var mergedConfirmTitle: String { "全部完成" }
 }
 
 // MARK: - 菜单栏快照

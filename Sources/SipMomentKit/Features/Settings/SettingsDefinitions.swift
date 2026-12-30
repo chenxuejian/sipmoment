@@ -31,6 +31,9 @@ enum ChoiceKey: Hashable {
     case standUpInterval
     case standUpDuration
     case strongPopupMinInterval
+    case mergeWindowMinutes
+    case mergeMaxItems
+    case mergeMinIntervalMinutes
     case taskInterval(TaskID)
 
     /// 与 SettingsValidator 字段的映射（部分字段无对应下拉）。
@@ -51,6 +54,9 @@ enum ChoiceKey: Hashable {
         case .eyeRestInterval: self = .eyeRestInterval
         case .standUpInterval: self = .standUpInterval
         case .strongPopupMinInterval: self = .strongPopupMinInterval
+        case .mergeWindowMinutes: self = .mergeWindowMinutes
+        case .mergeMaxItems: self = .mergeMaxItems
+        case .mergeMinIntervalMinutes: self = .mergeMinIntervalMinutes
         case .idleThresholdMinutes, .taskInterval: return nil
         }
     }

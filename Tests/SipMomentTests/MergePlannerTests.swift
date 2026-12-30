@@ -175,6 +175,59 @@ enum MergePlannerTests {
                 try expectEqual(groups.count, 1, "同一时刻同状态应合并")
                 try expectEqual(groups[0].primary.id, "high", "高优先级为 primary")
                 try expectEqual(groups[0].secondary?.id, "low", "低优先级为 secondary")
+            },
+
+            // MARK: v2.12 融合提醒：N 项合并 / 去重 / 摘要文案
+
+            TestCase(name: "maxItems=3 时三项窗口内合并为一组，items 按优先级排序") {
+                let a = candidate("a", minute: 600, priority: 1)     // 10:00:00
+                let b = candidate("b", minute: 600, second: 30, priority: 100) // 10:00:30 高优先级
+                let c = candidate("c", minute: 600, second: 60, priority: 50)  // 10:01:00
+                let groups = MergePlanner.planMerges([a, b, c], maxItems: 3)
+                try expectEqual(groups.count, 1, "三项都在窗口内且 maxItems=3 应合并为一组")
+                try expectEqual(groups[0].items.count, 3, "items 应含 3 项")
+                try expectEqual(groups[0].items.map(\.id), ["b", "c", "a"],
+                                "items 应按 mergePriority 降序排列")
+                try expectEqual(groups[0].primary.id, "b", "最高优先级为 primary")
+                try expectEqual(groups[0].secondary?.id, "c", "次项为 c")
+            },
+            TestCase(name: "maxItems=2 时三项窗口内取优先级前 2 合并、溢出项单独成组") {
+                let a = candidate("a", minute: 600, priority: 1)
+                let b = candidate("b", minute: 600, second: 30, priority: 100)
+                let c = candidate("c", minute: 600, second: 60, priority: 50)
+                let groups = MergePlanner.planMerges([a, b, c], maxItems: 2)
+                try expectEqual(groups.count, 2, "应生成 2 组（1 合并组 + 1 单独组）")
+                // 贪心分组以触发项（时间最早）为锚点；组内按 mergePriority 取前 2（b、c），
+                // 溢出项 a 单独成组（不丢弃，走独立通道）。最终按 primary 时间升序输出。
+                try expectEqual(groups[0].items.map(\.id), ["a"], "溢出项 a 单独成组（时间最早）")
+                try expectEqual(groups[1].items.map(\.id), ["b", "c"], "合并组取优先级前 2")
+            },
+            TestCase(name: "相同 checkpointID 去重，只保留一次") {
+                let a = candidate("dup", minute: 600, priority: 5)
+                let dup = candidate("dup", minute: 600, second: 30, priority: 5)
+                let b = candidate("b", minute: 600, second: 60, priority: 1)
+                let groups = MergePlanner.planMerges([a, dup, b], maxItems: 3)
+                try expectEqual(groups.count, 1, "去重后应合并为一组")
+                try expectEqual(groups[0].items.count, 2, "重复 ID 只保留一次")
+                try expectEqual(groups[0].items.map(\.id), ["dup", "b"],
+                                "去重后保留先出现者（时间最早）")
+            },
+            TestCase(name: "summaryText 输出「N 项待办」") {
+                let a = candidate("a", minute: 600)
+                let b = candidate("b", minute: 600, second: 30)
+                let single = MergePlanner.planMerges([a], maxItems: 3)
+                try expectEqual(MergePlanner.summaryText(for: single[0]), "1 项待办",
+                                "单项组摘要为「1 项待办」")
+                let merged = MergePlanner.planMerges([a, b], maxItems: 3)
+                try expectEqual(MergePlanner.summaryText(for: merged[0]), "2 项待办",
+                                "两项组摘要为「2 项待办」")
+            },
+            TestCase(name: "subtitle 输出 HH:mm 时间列表") {
+                let a = candidate("a", minute: 600)          // 10:00
+                let b = candidate("b", minute: 600, second: 30) // 10:00（同分钟）
+                let groups = MergePlanner.planMerges([a, b], maxItems: 3)
+                let subtitle = MergePlanner.subtitle(for: groups[0], calendar: cal)
+                try expectEqual(subtitle, "10:00 · 10:00", "subtitle 应为时间用 · 连接")
             }
         ])
     }

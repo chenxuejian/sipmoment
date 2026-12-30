@@ -40,9 +40,8 @@ final class DonateWindowController: NSObject {
     // MARK: - 界面搭建
 
     private func makeContentView() -> NSView {
-        let root = NSView()
-        root.wantsLayer = true
-        root.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
+        let root = ThemeView()
+        root.backgroundColor = SipTheme.Color.surfaceWindow
 
         let stack = NSStackView()
         stack.orientation = .vertical
@@ -87,12 +86,11 @@ final class DonateWindowController: NSObject {
     }
 
     private func makeCodeCard(title: String, fileName: String) -> NSView {
-        let card = NSView()
-        card.wantsLayer = true
+        let card = ThemeView()
         card.layer?.cornerRadius = SipTheme.Radius.md
-        card.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
+        card.backgroundColor = SipTheme.Color.surfaceCard
         card.layer?.borderWidth = 1
-        card.layer?.borderColor = SipTheme.Color.separatorStrong.cgColor
+        card.borderColor = SipTheme.Color.separatorStrong
         card.translatesAutoresizingMaskIntoConstraints = false
 
         let label = NSTextField(labelWithString: title)

@@ -445,6 +445,8 @@ final class AppContainer {
                 self.model.log(amountMl: amount, source: .overlay, checkpointID: checkpointID)
             case .complete(let checkpointID):
                 self.model.completeActive(checkpointID: checkpointID)
+            case .completeAll(let checkpointIDs):
+                self.model.completeAll(checkpointIDs: checkpointIDs)
             case .snooze(let minutes, let checkpointID):
                 self.model.snoozeActive(minutes: minutes, checkpointID: checkpointID)
             case .skip(let checkpointID):
