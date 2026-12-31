@@ -60,26 +60,44 @@ public struct TaskReminderConfig: Codable, Equatable, Sendable {
     public var tier: ReminderTier
     /// 单条提醒的「全屏强弹窗」开关（未开启时使用默认提醒方式：系统通知 / 悬浮卡）
     public var strongPopup: Bool
+    /// v3.0：投递方式覆盖（`.auto` 沿用 `strongPopup` 语义；仅在专注策略开启时生效）
+    public var deliveryMode: ReminderDeliveryMode
+    /// v3.0：任务重要度（1–3 星），供分级路由与公平仲裁参考
+    public var importance: Int
 
     public init(enabled: Bool, intervalMinutes: Int, tier: ReminderTier, strongPopup: Bool) {
+        self.init(enabled: enabled, intervalMinutes: intervalMinutes, tier: tier,
+                  strongPopup: strongPopup, deliveryMode: .auto, importance: 2)
+    }
+
+    public init(enabled: Bool,
+                intervalMinutes: Int,
+                tier: ReminderTier,
+                strongPopup: Bool,
+                deliveryMode: ReminderDeliveryMode,
+                importance: Int = 2) {
         self.enabled = enabled
         self.intervalMinutes = intervalMinutes
         self.tier = tier
         self.strongPopup = strongPopup
+        self.deliveryMode = deliveryMode
+        self.importance = importance
     }
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, intervalMinutes, tier, strongPopup
+        case enabled, intervalMinutes, tier, strongPopup, deliveryMode, importance
     }
 
     // 向后兼容：旧版 JSON 缺少 strongPopup 时回落 false（默认提醒方式），
-    // 避免单个字段缺失导致整组 taskConfigs 解码失败而重置设置。
+    // 缺少 deliveryMode / importance 时回落 `.auto` / 2，避免单个字段缺失导致整组 taskConfigs 解码失败。
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
         intervalMinutes = try c.decodeIfPresent(Int.self, forKey: .intervalMinutes) ?? 60
         tier = try c.decodeIfPresent(ReminderTier.self, forKey: .tier) ?? .guided
         strongPopup = try c.decodeIfPresent(Bool.self, forKey: .strongPopup) ?? false
+        deliveryMode = try c.decodeIfPresent(ReminderDeliveryMode.self, forKey: .deliveryMode) ?? .auto
+        importance = try c.decodeIfPresent(Int.self, forKey: .importance) ?? 2
     }
 
     /// 12 类提醒的稳定展示顺序（用于派生 `strongPopupTaskIDs` 等列表，避免字典遍历顺序不稳定）。
@@ -176,6 +194,15 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
     /// 12 类健康提醒的独立配置（含每条提醒的 `strongPopup` 开关，为唯一事实源）
     public var taskConfigs: [TaskID: TaskReminderConfig] = TaskReminderConfig.defaults()
 
+    // MARK: v3.0：专注优先策略（全局预算 / 分级路由 / 定时免打扰 / 限时专注会话）
+
+    /// 专注优先策略配置（默认关闭，保持既有提醒节奏不变）
+    public var focusPolicy: FocusPolicySettings = FocusPolicySettings()
+    /// 当前/最近一次限时专注会话的开始时刻（仅用于结束摘要统计）
+    public var focusSessionStartedAt: Date? = nil
+    /// 限时专注会话的结束时刻（nil 表示未在限时专注中）
+    public var focusSessionUntil: Date? = nil
+
     /// 允许全屏强弹窗的任务（由 `taskConfigs[id].strongPopup` 派生）。
     /// setter 会同步回写每条提醒配置，保证两处状态不会漂移。
     public var strongPopupTaskIDs: [TaskID] {
@@ -210,6 +237,7 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         case mergeWindowMinutes, mergeMaxItems, mergeMinIntervalMinutes
         case strongPopupsEnabled, strongPopupMinIntervalMinutes, strongPopupTaskIDs
         case silenceAllUntil, suppressDuringMeetings, suppressDuringFocus, taskConfigs
+        case focusPolicy, focusSessionStartedAt, focusSessionUntil
     }
 
     public init(from decoder: Decoder) throws {
@@ -254,6 +282,9 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
             }
         }
         taskConfigs = merged
+        focusPolicy = try c.decodeIfPresent(FocusPolicySettings.self, forKey: .focusPolicy) ?? d.focusPolicy
+        focusSessionStartedAt = try c.decodeIfPresent(Date.self, forKey: .focusSessionStartedAt)
+        focusSessionUntil = try c.decodeIfPresent(Date.self, forKey: .focusSessionUntil)
     }
 
     // strongPopupTaskIDs 为计算属性，需显式编码以保持导出/备份 JSON 的向后兼容。
@@ -287,6 +318,9 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         try c.encode(suppressDuringMeetings, forKey: .suppressDuringMeetings)
         try c.encode(suppressDuringFocus, forKey: .suppressDuringFocus)
         try c.encode(taskConfigs, forKey: .taskConfigs)
+        try c.encode(focusPolicy, forKey: .focusPolicy)
+        try c.encodeIfPresent(focusSessionStartedAt, forKey: .focusSessionStartedAt)
+        try c.encodeIfPresent(focusSessionUntil, forKey: .focusSessionUntil)
     }
 }
 
@@ -463,6 +497,13 @@ public enum SettingsField: String, Hashable, Sendable, CaseIterable {
     case mergeMaxItems
     case mergeMinIntervalMinutes
     case taskInterval
+    case taskImportance
+    case focusFullScreenDailyCap
+    case focusFullScreenCooldown
+    case focusNotificationDailyCap
+    case focusNotificationMinGap
+    case focusSessionMinutes
+    case focusDNDWindow
 
     public var displayName: String {
         switch self {
@@ -487,6 +528,13 @@ public enum SettingsField: String, Hashable, Sendable, CaseIterable {
         case .mergeMaxItems: return "单次最多合并"
         case .mergeMinIntervalMinutes: return "合并最小间隔"
         case .taskInterval: return "提醒间隔"
+        case .taskImportance: return "提醒重要度"
+        case .focusFullScreenDailyCap: return "全屏每日上限"
+        case .focusFullScreenCooldown: return "全屏全局冷却"
+        case .focusNotificationDailyCap: return "通知每日上限"
+        case .focusNotificationMinGap: return "通知最小间隔"
+        case .focusSessionMinutes: return "默认专注时长"
+        case .focusDNDWindow: return "定时免打扰"
         }
     }
 }
@@ -558,6 +606,30 @@ public enum SettingsValidator {
         }
         if let offending = reminder.taskConfigs.first(where: { !(5...240).contains($0.value.intervalMinutes) }) {
             errors[.taskInterval] = "提醒间隔必须在 5–240 分钟之间（\(offending.key)）"
+        }
+        if let offending = reminder.taskConfigs.first(where: { !(1...3).contains($0.value.importance) }) {
+            errors[.taskImportance] = "重要度必须在 1–3 星之间（\(offending.key)）"
+        }
+
+        // 专注优先策略（v3.0）
+        let focus = reminder.focusPolicy
+        if !(0...10).contains(focus.fullScreenDailyCap) {
+            errors[.focusFullScreenDailyCap] = "全屏每日上限必须在 0–10 次之间"
+        }
+        if !(20...120).contains(focus.fullScreenCooldownMinutes) {
+            errors[.focusFullScreenCooldown] = "全屏全局冷却必须在 20–120 分钟之间"
+        }
+        if !(1...50).contains(focus.notificationDailyCap) {
+            errors[.focusNotificationDailyCap] = "通知每日上限必须在 1–50 次之间"
+        }
+        if !(5...120).contains(focus.notificationMinGapMinutes) {
+            errors[.focusNotificationMinGap] = "通知最小间隔必须在 5–120 分钟之间"
+        }
+        if !(5...180).contains(focus.focusSessionMinutes) {
+            errors[.focusSessionMinutes] = "默认专注时长必须在 5–180 分钟之间"
+        }
+        if focus.dndWindows.contains(where: { !$0.isValid }) {
+            errors[.focusDNDWindow] = "免打扰时段配置无效（时间 00:00–23:59、起止不同、星期 1–7）"
         }
 
         // 静默

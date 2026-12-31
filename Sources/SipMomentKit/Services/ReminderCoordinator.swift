@@ -35,8 +35,27 @@ final class ReminderCoordinator {
     private(set) var lastStrongPopupAtByTask: [TaskID: Date] = [:]
     /// v2.12：最近一次合并展示（聚合全屏）时间，用于合并提醒最小间隔
     private(set) var lastMergedPopupAt: Date?
-    /// v2：用户是否处于专注会话（FocusRule 用）
-    var isFocusSessionActive: Bool = false
+    /// v3.0：今日已发生的全屏强弹窗次数（按弹窗计，聚合组只计 1 次）
+    private(set) var fullScreenPopupsToday: Int = 0
+    /// v3.0：今日已投递的系统通知次数（角标降级不计数）
+    private(set) var notificationsToday: Int = 0
+    /// v3.0：今日最近一次系统通知时间
+    private(set) var lastNotificationAt: Date?
+    /// v2：无截止时间的专注会话兼容标记（仅 setter 写入时使用；限时会话以 settings 为准）
+    private var legacyFocusSessionActive = false
+
+    /// 用户是否处于专注会话（限时会话以持久化的 `focusSessionUntil` 为准；兼容旧布尔写入）。
+    var isFocusSessionActive: Bool {
+        get {
+            if let until = settingsStore.settings.reminder.focusSessionUntil {
+                return until > clock.now
+            }
+            return legacyFocusSessionActive
+        }
+        set {
+            legacyFocusSessionActive = newValue
+        }
+    }
 
     private let log = AppLog(category: "coordinator")
 
@@ -100,6 +119,13 @@ final class ReminderCoordinator {
         quiet.idleSeconds = snapshot.2
         quiet.isFocusSessionActive = isFocusSessionActive
 
+        let budget = AttentionBudget(
+            fullScreenCount: fullScreenPopupsToday,
+            lastFullScreenAt: lastStrongPopupAt,
+            notificationCount: notificationsToday,
+            lastNotificationAt: lastNotificationAt
+        )
+
         let goal = settings.goal.dailyGoalMl
         let expected = ExpectedIntakeCalculator.expected(at: now, goalMl: goal,
                                                          schedule: settings.schedule, calendar: calendar)
@@ -150,7 +176,8 @@ final class ReminderCoordinator {
             copyProvider: copyProvider,
             lastStrongPopupAt: lastStrongPopupAt,
             lastStrongPopupAtByTask: lastStrongPopupAtByTask,
-            lastMergedPopupAt: lastMergedPopupAt
+            lastMergedPopupAt: lastMergedPopupAt,
+            attentionBudget: budget
         )
     }
 
@@ -181,6 +208,12 @@ final class ReminderCoordinator {
             _ = await badge.present(delivery)
             usedChannel = badge.id
             log.event("deliveryDegraded", checkpointID: delivery.checkpointID)
+        }
+
+        // v3.0：系统通知（不含专注结束摘要）计入当日通知预算
+        if delivery.kind == .systemNotification, delivery.checkpointID != Self.focusSummaryCheckpointID {
+            notificationsToday += 1
+            lastNotificationAt = clock.now
         }
 
         // 附加：悬浮卡（开关开启时作为视觉补充，不替代系统通知）
@@ -238,6 +271,13 @@ final class ReminderCoordinator {
         let events = (try? eventRepo.events(on: day)) ?? []
         let escalations = events.filter { $0.kind == "escalated" }
         lastStrongPopupAt = escalations.map(\.occurredAtUTC).max()
+        // 同一时刻写入的多个 escalated 事件属于同一次聚合弹窗，按弹窗去重计数
+        fullScreenPopupsToday = Set(escalations.map { $0.occurredAtUTC.timeIntervalSince1970 }).count
+        let notifications = events.filter {
+            $0.kind == "notified" && $0.reason != "badge" && $0.checkpointID != nil
+        }
+        notificationsToday = notifications.count
+        lastNotificationAt = notifications.map(\.occurredAtUTC).max()
         var byTask: [TaskID: Date] = [:]
         for event in escalations {
             if let existing = byTask[event.taskID], existing >= event.occurredAtUTC { continue }
@@ -248,9 +288,67 @@ final class ReminderCoordinator {
 
     func noteStrictEscalation(taskID: TaskID) {
         strictEscalationsToday += 1
+        fullScreenPopupsToday += 1
         let now = clock.now
         lastStrongPopupAt = now
         lastStrongPopupAtByTask[taskID] = now
+    }
+
+    // MARK: - v3.0 限时专注会话
+
+    static let focusSummaryCheckpointID = "focus-session"
+
+    /// 开始限时专注会话：持久化起止时刻（重启后仍生效），结束摘要按开始时刻统计静默条数。
+    func startFocusSession(minutes: Int) {
+        legacyFocusSessionActive = false
+        let now = clock.now
+        let until = now.addingTimeInterval(TimeInterval(max(1, minutes) * 60))
+        try? settingsStore.updateUnvalidated { settings in
+            settings.reminder.focusSessionStartedAt = now
+            settings.reminder.focusSessionUntil = until
+        }
+    }
+
+    /// 结束专注会话：清除持久化时段；`sendSummary` 时统计期间被静默的提醒并投递一条摘要通知。
+    /// - Returns: 本次专注期间被静默的提醒条数
+    @discardableResult
+    func endFocusSession(sendSummary: Bool = true) async -> Int {
+        let settings = settingsStore.settings
+        let startedAt = settings.reminder.focusSessionStartedAt
+        let until = settings.reminder.focusSessionUntil
+        legacyFocusSessionActive = false
+        guard startedAt != nil || until != nil else { return 0 }
+
+        let suppressed = suppressedCount(since: startedAt ?? clock.now)
+        try? settingsStore.updateUnvalidated { settings in
+            settings.reminder.focusSessionStartedAt = nil
+            settings.reminder.focusSessionUntil = nil
+        }
+        if sendSummary, suppressed > 0 {
+            let minutes = max(1, Int((clock.now.timeIntervalSince(startedAt ?? clock.now)) / 60))
+            let delivery = Delivery(
+                id: "focus-summary-\(Int(clock.now.timeIntervalSince1970))",
+                kind: .systemNotification,
+                taskID: TaskIDs.system,
+                checkpointID: Self.focusSummaryCheckpointID,
+                title: "专注结束",
+                body: "专注 \(minutes) 分钟，期间 \(suppressed) 条提醒已静默。已恢复正常提醒节奏。",
+                soundEnabled: settings.reminder.soundEnabled,
+                actions: [],
+                createdAt: clock.now
+            )
+            await deliver(delivery)
+        }
+        return suppressed
+    }
+
+    /// 统计 `startedAt` 之后因专注会话被静默的提醒条数（从事件表恢复，重启不丢）。
+    func suppressedCount(since startedAt: Date) -> Int {
+        let today = LocalDate(date: clock.now, calendar: calendar)
+        let events = (try? eventRepo.events(on: today)) ?? []
+        return events.filter {
+            $0.kind == "missed" && $0.reason == MissReason.focusSession.rawValue && $0.occurredAtUTC >= startedAt
+        }.count
     }
 
     func noteLongPressSkip() {
@@ -268,6 +366,9 @@ final class ReminderCoordinator {
         lastStrongPopupAt = nil
         lastStrongPopupAtByTask = [:]
         lastMergedPopupAt = nil
+        fullScreenPopupsToday = 0
+        notificationsToday = 0
+        lastNotificationAt = nil
     }
 
     // MARK: 诊断

@@ -35,6 +35,14 @@ enum ChoiceKey: Hashable {
     case mergeMaxItems
     case mergeMinIntervalMinutes
     case taskInterval(TaskID)
+    // v3.0 专注与免打扰
+    case focusPreset
+    case focusFullScreenDailyCap
+    case focusFullScreenCooldown
+    case focusNotificationDailyCap
+    case focusNotificationMinGap
+    case focusSessionMinutes
+    case lunchDNDMode
 
     /// 与 SettingsValidator 字段的映射（部分字段无对应下拉）。
     init?(field: SettingsField) {
@@ -57,7 +65,12 @@ enum ChoiceKey: Hashable {
         case .mergeWindowMinutes: self = .mergeWindowMinutes
         case .mergeMaxItems: self = .mergeMaxItems
         case .mergeMinIntervalMinutes: self = .mergeMinIntervalMinutes
-        case .idleThresholdMinutes, .taskInterval: return nil
+        case .focusFullScreenDailyCap: self = .focusFullScreenDailyCap
+        case .focusFullScreenCooldown: self = .focusFullScreenCooldown
+        case .focusNotificationDailyCap: self = .focusNotificationDailyCap
+        case .focusNotificationMinGap: self = .focusNotificationMinGap
+        case .focusSessionMinutes: self = .focusSessionMinutes
+        case .idleThresholdMinutes, .taskInterval, .taskImportance, .focusDNDWindow: return nil
         }
     }
 }
@@ -76,6 +89,8 @@ enum ToggleKind: Hashable {
     case suppressDuringFocus
     case taskEnabled(TaskID)
     case taskStrongPopup(TaskID)
+    case focusPolicyEnabled
+    case lunchDNDEnabled
 }
 
 enum PopupKind: Hashable {

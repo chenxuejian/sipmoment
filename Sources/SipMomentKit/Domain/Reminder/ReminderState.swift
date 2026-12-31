@@ -20,6 +20,9 @@ public enum MissReason: String, Codable, Sendable, Equatable {
     case strictDailyCap       // 严格模式当日次数用尽（降级为普通通知）
     case clockJumped          // 手动改表跨越多个检查点
     case scheduleChanged      // 工作时段被修改后消失的检查点
+    case scheduledDND         // v3.0：命中定时免打扰窗口（全部静默）
+    case focusSession         // v3.0：专注会话期间静默（结束汇总为一条摘要）
+    case focusSilent          // v3.0：任务投递方式为「仅记录」
 
     public var displayName: String {
         switch self {
@@ -40,6 +43,9 @@ public enum MissReason: String, Codable, Sendable, Equatable {
         case .strictDailyCap: return "严格模式日上限"
         case .clockJumped: return "系统时间跳变"
         case .scheduleChanged: return "工作时段变更"
+        case .scheduledDND: return "定时免打扰"
+        case .focusSession: return "专注会话"
+        case .focusSilent: return "仅记录（静默层级）"
         }
     }
 }

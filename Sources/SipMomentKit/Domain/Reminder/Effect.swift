@@ -276,4 +276,6 @@ public enum WakeupKey {
     public static func escalate(_ id: String) -> String { "escalate:\(id)" }
     public static let dayRollover = "dayRollover"
     public static let idleTick = "idleTick"
+    /// v3.0：限时专注会话结束唤醒
+    public static let focusEnd = "focusEnd"
 }

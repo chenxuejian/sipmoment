@@ -125,7 +125,7 @@ enum HealthReminderV2Tests {
             TestCase(name: "FocusRule：专注会话 / 专注应用前台抑制，可关闭开关") {
                 let now = cal.date(on: day, minuteOfDay: 600)
                 let active = QuietContext(now: now, calendar: cal, isFocusSessionActive: true)
-                try expectEqual(FocusRule().evaluate(active), .suppress(.meetingWhitelist))
+                try expectEqual(FocusRule().evaluate(active), .suppress(.focusSession))
 
                 let inIDE = QuietContext(now: now, calendar: cal, frontmostBundleID: "com.apple.dt.Xcode")
                 try expectEqual(FocusRule().evaluate(inIDE), .suppress(.meetingWhitelist))

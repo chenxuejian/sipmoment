@@ -108,10 +108,28 @@ public struct SilenceAllRule: QuietRule {
     }
 }
 
-/// 1. 用户手动暂停 → 全部静默
+/// 1. 定时免打扰窗口（v3.0 专注优先）→ 命中 hard 窗口时全部静默（soft 仅屏蔽全屏，不在此链）
+public struct ScheduledDNDRule: QuietRule {
+    public let id = "scheduledDND"
+    public let priority = 1
+    public init() {}
+
+    public func evaluate(_ context: QuietContext) -> QuietVerdict {
+        let focus = context.settings.reminder.focusPolicy
+        guard focus.enabled, !focus.dndWindows.isEmpty else { return .allow }
+        for window in focus.dndWindows where window.mode == .hard {
+            if window.isActive(at: context.now, calendar: context.calendar) {
+                return .suppress(.scheduledDND)
+            }
+        }
+        return .allow
+    }
+}
+
+/// 2. 用户手动暂停 → 全部静默
 public struct ManualPauseRule: QuietRule {
     public let id = "manualPause"
-    public let priority = 1
+    public let priority = 2
     public init() {}
 
     public func evaluate(_ context: QuietContext) -> QuietVerdict {
@@ -125,7 +143,7 @@ public struct ManualPauseRule: QuietRule {
 /// 2. 系统睡眠 / 锁屏 → 不提醒，唤醒后不补发
 public struct SleepLockRule: QuietRule {
     public let id = "sleepLock"
-    public let priority = 2
+    public let priority = 3
     public init() {}
 
     public func evaluate(_ context: QuietContext) -> QuietVerdict {
@@ -140,7 +158,7 @@ public struct SleepLockRule: QuietRule {
 /// 3. 会议 / 演示白名单（前台应用 Bundle ID 命中）→ 静默，不顺延、不补发
 public struct MeetingWhitelistRule: QuietRule {
     public let id = "meetingWhitelist"
-    public let priority = 3
+    public let priority = 4
     public init() {}
 
     public func evaluate(_ context: QuietContext) -> QuietVerdict {
@@ -156,7 +174,7 @@ public struct MeetingWhitelistRule: QuietRule {
 /// 4. 空闲（连续无输入 ≥ 阈值）→ 静默，不补发
 public struct IdleRule: QuietRule {
     public let id = "idle"
-    public let priority = 4
+    public let priority = 5
     public init() {}
 
     public func evaluate(_ context: QuietContext) -> QuietVerdict {
@@ -171,7 +189,7 @@ public struct IdleRule: QuietRule {
 /// 5. 午休 → 静默（硬静默区间）
 public struct LunchRule: QuietRule {
     public let id = "lunch"
-    public let priority = 5
+    public let priority = 6
     public init() {}
 
     public func evaluate(_ context: QuietContext) -> QuietVerdict {
@@ -186,7 +204,7 @@ public struct LunchRule: QuietRule {
 /// 6. 达标 → 静默（只对饮水生效；护眼/起身没有「达标」概念）
 public struct GoalReachedRule: QuietRule {
     public let id = "goalReached"
-    public let priority = 6
+    public let priority = 7
     public init() {}
 
     public func evaluate(_ context: QuietContext) -> QuietVerdict {
@@ -202,13 +220,13 @@ public struct GoalReachedRule: QuietRule {
 /// 7. 专注 / 深度工作 → 静默（用户开启专注会话，或前台为专注类应用）
 public struct FocusRule: QuietRule {
     public let id = "focus"
-    public let priority = 7
+    public let priority = 8
     public init() {}
 
     public func evaluate(_ context: QuietContext) -> QuietVerdict {
         guard context.settings.reminder.suppressDuringFocus else { return .allow }
         if context.isFocusSessionActive {
-            return .suppress(.meetingWhitelist)
+            return .suppress(.focusSession)
         }
         if let bundleID = context.frontmostBundleID, !bundleID.isEmpty,
            context.settings.quiet.focusAppWhitelist.contains(bundleID) {

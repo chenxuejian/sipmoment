@@ -1,6 +1,7 @@
 # SipMoment 提醒减噪与「专注优先」调度设计（v3.0 提案）
 
-> 状态：设计提案（未实施代码）。基于 2026-12-28 本机真实配置与 v2.10 代码结构。  
+> 状态：**核心已实施（v3.0，2026-12-31）**：Phase 1/2 的领域模型与调度接入已完成——`FocusPolicy.swift`（DNDWindow / FocusPreset / DeliveryTier / ReminderRouter / AttentionBudget）、`ScheduledDNDRule`、reducer 分级投递与预算降级、engine `focusEnd` 唤醒、coordinator 专注会话与结束摘要、设置页「专注与免打扰」卡片、主面板限时专注按钮，`FocusPolicyTests` 19 用例。**未实施**：`.deferred` 顺延队列与时段 Digest 摘要卡片、任务分级表编辑 UI（`deliveryMode` / `importance` 仅有模型与校验）、DND 多窗口增删 UI、策略迁移提示弹窗、诊断页预算/顺延展示。
+> 原始提案基于 2026-12-28 本机真实配置与 v2.10 代码结构。  
 > 目标：在保留「健康提醒有效触达」的前提下，显著减少打断次数与强弹窗频率，让提醒在合适的时机成批出现，而不是每 7 分钟打断一次。
 
 

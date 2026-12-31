@@ -48,6 +48,8 @@ public struct ReduceContext {
     public var lastStrongPopupAtByTask: [TaskID: Date]
     /// v2.12：最近一次合并展示（聚合全屏）时间，用于合并提醒最小间隔
     public var lastMergedPopupAt: Date?
+    /// v3.0：当日已消耗的注意力预算（专注策略开启时用于全局全屏冷却 / 日上限 / 通知降级）
+    public var attentionBudget: AttentionBudget
 
     public init(now: Date,
                 schedule: WorkSchedule,
@@ -64,7 +66,8 @@ public struct ReduceContext {
                 copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?,
                 lastStrongPopupAt: Date? = nil,
                 lastStrongPopupAtByTask: [TaskID: Date] = [:],
-                lastMergedPopupAt: Date? = nil) {
+                lastMergedPopupAt: Date? = nil,
+                attentionBudget: AttentionBudget = AttentionBudget()) {
         self.now = now
         self.schedule = schedule
         self.settings = settings
@@ -81,6 +84,7 @@ public struct ReduceContext {
         self.lastStrongPopupAt = lastStrongPopupAt
         self.lastStrongPopupAtByTask = lastStrongPopupAtByTask
         self.lastMergedPopupAt = lastMergedPopupAt
+        self.attentionBudget = attentionBudget
     }
 }
 
@@ -183,12 +187,13 @@ public enum ReminderStateMachine {
         // MARK: 升级延迟到点 → 全屏严格模式（唯一入边：Notified）
         case .escalationDelayElapsed(let id):
             guard case .notified(let deliveryID, _, let count) = s[id],
+                  // v3.0：角标降级投递（deliveryID 以 badge- 开头）不参与全屏升级
+                  !deliveryID.hasPrefix(Self.badgeDeliveryPrefix),
                   let cp = checkpoint(id: id, ctx: ctx) else { break }
 
             // v2.12 融合提醒：合并最小间隔内不弹聚合全屏（与引擎 reconcileWakeups 顺延语义一致）。
             // 到点但仍在节流期内 → 保持 notified，由引擎重排升级唤醒到节流结束（不弹、不丢弃）。
-            let policyForThrottle = self.policy(for: cp, ctx: ctx)
-            if policyForThrottle.strongPopup && ctx.settings.reminder.strongPopupsEnabled,
+            if strongPopupAllowed(for: cp, ctx: ctx),
                ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx) != nil {
                 break
             }
@@ -206,9 +211,30 @@ public enum ReminderStateMachine {
             guard escalationWinner(triggerID: id, states: s, ctx: ctx) == id else { break }
 
             let policy = self.policy(for: cp, ctx: ctx)
-            let strongAllowed = policy.strongPopup && ctx.settings.reminder.strongPopupsEnabled
-            let legacyAllowed = ctx.settings.strictMode && policy.allowsEscalation
+            let strongAllowed = strongPopupAllowed(for: cp, ctx: ctx)
+            let legacyAllowed = policy.allowsEscalation && ReminderRouter.allowsLegacyEscalation(taskID: cp.taskID, settings: ctx.settings)
             guard strongAllowed || legacyAllowed else { break }
+
+            // v3.0 专注策略：软免打扰只屏蔽全屏、保留轻提示；硬免打扰已由静默链在评估入口拦截。
+            if ctx.settings.reminder.focusPolicy.enabled {
+                if ReminderRouter.activeDNDWindow(at: ctx.now, settings: ctx.settings, calendar: ctx.calendar)?.mode == .soft {
+                    fx.append(.persist(record(cp: cp, kind: "scheduledDND",
+                                              before: "notified", after: "notified",
+                                              reason: "soft", ctx: ctx, snoozeCount: count)))
+                    break
+                }
+                // 全局注意力预算：跨任务全屏冷却 + 全屏日上限（与 strictDailyCap 取小）
+                var budget = ctx.attentionBudget
+                // 协调器会按「弹窗次数」注入（聚合组只计 1 次）；未注入预算的测试上下文回落旧计数
+                if budget.fullScreenCount == 0 { budget.fullScreenCount = ctx.strictEscalationsToday }
+                if budget.lastFullScreenAt == nil { budget.lastFullScreenAt = ctx.lastStrongPopupAt }
+                if case .denied(let denial) = budget.fullScreenDecision(settings: ctx.settings, now: ctx.now) {
+                    fx.append(.persist(record(cp: cp, kind: "focusBudget",
+                                              before: "notified", after: "notified",
+                                              reason: denial.eventReason, ctx: ctx, snoozeCount: count)))
+                    break
+                }
+            }
 
             // 每日上限：达到后降级为普通通知（不记 Missed，因为它确实被通知了）
             if ctx.strictEscalationsToday >= ctx.settings.reminder.strictDailyCap {
@@ -617,6 +643,18 @@ public enum ReminderStateMachine {
             return Evaluation(state: .missed(reason: reason), effects: fx)
         }
 
+        // 2.5) v3.0 专注策略：T0「仅记录」层级不投递任何界面，直接记事件（不计入 missed 打扰）
+        let focusEnabled = ctx.settings.reminder.focusPolicy.enabled
+        let requestedTier = ReminderRouter.tier(for: cp.taskID, settings: ctx.settings)
+        if focusEnabled && requestedTier == .silent {
+            fx.append(.persist(record(cp: cp, kind: "missed",
+                                      before: previousLabel, after: "missed",
+                                      reason: MissReason.focusSilent.rawValue,
+                                      ctx: ctx, snoozeCount: snoozeCount)))
+            fx.append(.refreshProgress)
+            return Evaluation(state: .missed(reason: .focusSilent), effects: fx)
+        }
+
         // 3) 进度门控
         let policy = self.policy(for: cp, ctx: ctx)
         let goal = ctx.settings.goal.dailyGoalMl
@@ -665,23 +703,51 @@ public enum ReminderStateMachine {
                                   isSnoozeResume: taskContext.isSnoozeResume)
         }
 
-        let deliveryID = "dlv-\(cp.id)-\(Int(ctx.now.timeIntervalSince1970))"
+        // v3.0：专注策略开启时按分层投递；通知预算不足 / T1 角标层级 → 降级为角标（不丢弃）
+        var deliveryKind: DeliveryKind = .systemNotification
+        var notifiedReason: String? = nil
+        var allowEscalationPath = true
+        if focusEnabled {
+            switch requestedTier {
+            case .badge:
+                deliveryKind = .badge
+                notifiedReason = "badge"
+                allowEscalationPath = false
+            case .notification, .fullScreen:
+                var budget = ctx.attentionBudget
+                if case .denied(let denial) = budget.notificationDecision(settings: ctx.settings, now: ctx.now) {
+                    deliveryKind = .badge
+                    notifiedReason = "badge"
+                    allowEscalationPath = false
+                    fx.append(.persist(record(cp: cp, kind: "focusBudget",
+                                              before: previousLabel, after: previousLabel,
+                                              reason: denial.eventReason, ctx: ctx, snoozeCount: snoozeCount)))
+                }
+            case .silent:
+                break // 已在 2.5 提前返回
+            }
+        }
+
+        let deliveryID = deliveryKind == .badge
+            ? "\(Self.badgeDeliveryPrefix)\(cp.id)-\(Int(ctx.now.timeIntervalSince1970))"
+            : "dlv-\(cp.id)-\(Int(ctx.now.timeIntervalSince1970))"
         let actions: [DeliveryAction] = cp.taskID == TaskIDs.water ? [.log250, .snooze, .skip] : [.snooze, .skip]
+        let isBadge = deliveryKind == .badge
 
         let delivery = Delivery(
             id: deliveryID,
-            kind: .systemNotification,
+            kind: deliveryKind,
             taskID: cp.taskID,
             checkpointID: cp.id,
             title: copy.title,
             body: copy.body,
-            secondaryLine: copy.secondaryLine,
+            secondaryLine: isBadge ? nil : copy.secondaryLine,
             expectedMl: expectedMl,
             drankMl: cp.taskID == TaskIDs.water ? ctx.drankMl : nil,
             shortfallMl: shortfallMl,
             goalMl: cp.taskID == TaskIDs.water ? goal : nil,
-            soundEnabled: ctx.settings.reminder.soundEnabled,
-            actions: actions,
+            soundEnabled: isBadge ? false : ctx.settings.reminder.soundEnabled,
+            actions: isBadge ? [] : actions,
             createdAt: ctx.now,
             isSnoozeResume: taskContext.isSnoozeResume
         )
@@ -691,9 +757,10 @@ public enum ReminderStateMachine {
             at: ctx.now.addingTimeInterval(TimeInterval(ReminderConstants.responseWindowMinutes * 60)),
             key: WakeupKey.window(cp.id)
         ))
-        let wantsStrongPopup = policy.strongPopup && ctx.settings.reminder.strongPopupsEnabled
-        let wantsLegacyEscalation = ctx.settings.strictMode && policy.allowsEscalation
-        if (wantsStrongPopup || wantsLegacyEscalation),
+        let wantsStrongPopup = strongPopupAllowed(for: cp, ctx: ctx)
+        let wantsLegacyEscalation = policy.allowsEscalation && ReminderRouter.allowsLegacyEscalation(taskID: cp.taskID, settings: ctx.settings)
+        if allowEscalationPath,
+           (wantsStrongPopup || wantsLegacyEscalation),
            !ctx.settings.isStrictDegraded(at: ctx.now) {
             // 升级时刻：默认「通知 + 升级延迟」；若该任务仍在最小间隔内，则顺延到间隔结束，
             // 但必须落在响应窗口（通知后 10 分钟）内，否则本轮不排升级（避免过期期限空转）。
@@ -709,6 +776,7 @@ public enum ReminderStateMachine {
         }
         fx.append(.persist(record(cp: cp, kind: "notified",
                                   before: previousLabel, after: "notified",
+                                  reason: notifiedReason,
                                   ctx: ctx, expected: expectedMl, shortfall: shortfallMl,
                                   snoozeCount: snoozeCount)))
         fx.append(.refreshProgress)
@@ -952,8 +1020,8 @@ public enum ReminderStateMachine {
                   let cp = checkpoint(id: cid, ctx: ctx) else { continue }
             guard seen.insert(cid).inserted else { continue }
             let pol = policy(for: cp, ctx: ctx)
-            let strong = pol.strongPopup && ctx.settings.reminder.strongPopupsEnabled
-            let legacy = ctx.settings.strictMode && pol.allowsEscalation
+            let strong = strongPopupAllowed(for: cp, ctx: ctx)
+            let legacy = pol.allowsEscalation && ReminderRouter.allowsLegacyEscalation(taskID: cp.taskID, settings: ctx.settings)
             guard strong || legacy else { continue }
             allCandidates.append(MergeCandidate(checkpoint: cp, state: state, mergePriority: pol.mergePriority))
         }
@@ -1026,8 +1094,8 @@ public enum ReminderStateMachine {
             guard case .notified(_, let notifiedAt, _) = state,
                   let c = checkpoint(id: cid, ctx: ctx) else { continue }
             let pol = policy(for: c, ctx: ctx)
-            let strong = pol.strongPopup && ctx.settings.reminder.strongPopupsEnabled
-            let legacy = ctx.settings.strictMode && pol.allowsEscalation
+            let strong = strongPopupAllowed(for: c, ctx: ctx)
+            let legacy = pol.allowsEscalation && ReminderRouter.allowsLegacyEscalation(taskID: c.taskID, settings: ctx.settings)
             guard strong || legacy else { continue }
             // 触发本次事件的检查点视为已到期（事件语义即「升级延迟到点」）；
             // 其余候选也必须已到升级期限，避免提前抢跑。
@@ -1049,6 +1117,18 @@ public enum ReminderStateMachine {
     }
 
     // MARK: - 辅助
+
+    /// 角标降级投递的 deliveryID 前缀：此类检查点不参与全屏升级（专注策略通知预算 / T1 层级）。
+    public static let badgeDeliveryPrefix = "badge-"
+
+    /// 该检查点当前是否允许升级为全屏强弹窗（总开关 + 专注策略的分级投递方式）。
+    /// 专注策略关闭时与旧逻辑 `policy.strongPopup && strongPopupsEnabled` 完全等价。
+    private static func strongPopupAllowed(for cp: Checkpoint, ctx: ReduceContext) -> Bool {
+        let pol = policy(for: cp, ctx: ctx)
+        return ReminderRouter.allowsFullScreen(policyStrongPopup: pol.strongPopup,
+                                               taskID: cp.taskID,
+                                               settings: ctx.settings)
+    }
 
     private static func checkpoint(id: String, ctx: ReduceContext) -> Checkpoint? {
         ctx.checkpoints.first { $0.id == id }

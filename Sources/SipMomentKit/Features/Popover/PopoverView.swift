@@ -689,7 +689,8 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
     private func updateWellnessRow() {
         let silenced = model.isSilenced
         let focusing = model.isFocusSessionActive
-        let key = "\(silenced)-\(focusing)"
+        let remainingMinutes = model.focusSessionRemainingSeconds.map { ($0 + 59) / 60 } ?? 0
+        let key = "\(silenced)-\(focusing)-\(remainingMinutes)"
         guard wellnessRowState != key else { return }
         wellnessRowState = key
         clearStack(wellnessRowStack)
@@ -698,7 +699,12 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         } else {
             wellnessRowStack.addArrangedSubview(makeActionButton(title: "静默 2 小时", action: #selector(silenceTwoHours)))
         }
-        let focusTitle = focusing ? "退出专注" : "专注中"
+        let focusTitle: String
+        if focusing {
+            focusTitle = remainingMinutes > 0 ? "退出专注（剩 \(remainingMinutes) 分）" : "退出专注"
+        } else {
+            focusTitle = "专注 \(model.settings.reminder.focusPolicy.focusSessionMinutes) 分钟"
+        }
         wellnessRowStack.addArrangedSubview(makeActionButton(title: focusTitle, action: #selector(toggleFocusSession)))
     }
 

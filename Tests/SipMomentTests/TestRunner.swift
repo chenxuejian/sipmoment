@@ -33,7 +33,12 @@ final class TestRunner {
         print("========================================")
         print("")
 
+        // 可选过滤：SIP_TEST_FILTER=MergeReminder 只跑名称包含该子串的套件（本地调试用）
+        let filter = ProcessInfo.processInfo.environment["SIP_TEST_FILTER"]
         for suite in suites {
+            if let filter = filter, !filter.isEmpty, !suite.name.localizedCaseInsensitiveContains(filter) {
+                continue
+            }
             print("▶ \(suite.name)")
             for testCase in suite.cases {
                 do {

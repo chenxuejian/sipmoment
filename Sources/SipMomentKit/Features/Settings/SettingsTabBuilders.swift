@@ -408,6 +408,36 @@ extension SettingsView {
             formRow("一键静默", control: silenceRow),
         ], to: stack)
 
+        // v3.0 专注与免打扰：全局注意力预算 + 分级投递 + 定时免打扰（默认关闭，保持既有节奏）
+        let focusHint = NSTextField(wrappingLabelWithString: "专注优先策略：为全屏与通知设置全局预算（超出预算自动降级为角标，不丢弃），并在定时免打扰时段全部静默或仅屏蔽全屏。关闭时完全沿用上方既有规则。")
+        focusHint.font = SipTheme.Font.caption
+        focusHint.textColor = SipTheme.Color.textSecondary
+        focusHint.maximumNumberOfLines = 3
+        focusHint.translatesAutoresizingMaskIntoConstraints = false
+        let focusHintBox = ThemeView()
+        focusHintBox.translatesAutoresizingMaskIntoConstraints = false
+        focusHintBox.layer?.cornerRadius = SipTheme.Radius.sm
+        focusHintBox.backgroundColor = SipTheme.Color.surfaceSunken
+        focusHintBox.addSubview(focusHint)
+        NSLayoutConstraint.activate([
+            focusHint.topAnchor.constraint(equalTo: focusHintBox.topAnchor, constant: SipTheme.Space.s2),
+            focusHint.bottomAnchor.constraint(equalTo: focusHintBox.bottomAnchor, constant: -SipTheme.Space.s2),
+            focusHint.leadingAnchor.constraint(equalTo: focusHintBox.leadingAnchor, constant: SipTheme.Space.s3),
+            focusHint.trailingAnchor.constraint(equalTo: focusHintBox.trailingAnchor, constant: -SipTheme.Space.s3),
+        ])
+        addGroupCard("专注与免打扰（v3.0）", [
+            focusHintBox,
+            formRow("", control: makeCheckbox(title: "启用专注优先策略（全局预算 + 定时免打扰 + 分级投递）", kind: .focusPolicyEnabled)),
+            formRow("策略预设", control: makeChoicePopup(key: .focusPreset, width: 130)),
+            formRow("全屏每日上限", control: makeChoicePopup(key: .focusFullScreenDailyCap, width: 130), key: .focusFullScreenDailyCap),
+            formRow("全屏全局冷却", control: makeChoicePopup(key: .focusFullScreenCooldown, width: 130), key: .focusFullScreenCooldown),
+            formRow("通知每日上限", control: makeChoicePopup(key: .focusNotificationDailyCap, width: 130), key: .focusNotificationDailyCap),
+            formRow("通知最小间隔", control: makeChoicePopup(key: .focusNotificationMinGap, width: 130), key: .focusNotificationMinGap),
+            formRow("默认专注时长", control: makeChoicePopup(key: .focusSessionMinutes, width: 130), key: .focusSessionMinutes),
+            formRow("", control: makeCheckbox(title: "午间定时免打扰（12:00–13:30）", kind: .lunchDNDEnabled)),
+            formRow("午间免打扰模式", control: makeChoicePopup(key: .lunchDNDMode, width: 130)),
+        ], to: stack)
+
         let defaults = TaskReminderConfig.defaults()
         var taskRows: [NSView] = []
         for (taskID, name) in Self.wellnessTaskOrder {

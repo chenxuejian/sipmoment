@@ -84,25 +84,42 @@ enum StrongPopupFairnessTests {
 
     // MARK: - 引擎测试辅助
 
+    /// 线程安全的假时钟：引擎的 sleep 在协作线程注册等待者、测试在主线程推进时间，
+    /// 必须加锁并在「注册时已到点」立即 resume，避免两者竞态导致唤醒偶发丢失。
     private final class EngineFakeClock: Clock {
-        var now: Date
+        private let lock = NSLock()
+        private var storage: Date
         private var waiters: [(deadline: Date, continuation: CheckedContinuation<Void, Error>)] = []
 
-        init(now: Date) { self.now = now }
+        var now: Date {
+            lock.lock()
+            defer { lock.unlock() }
+            return storage
+        }
+
+        init(now: Date) { self.storage = now }
 
         func monotonicNow() -> ContinuousClock.Instant { ContinuousClock().now }
 
         func sleep(until deadline: Date) async throws {
-            if deadline <= now { return }
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                if deadline <= storage {
+                    lock.unlock()
+                    continuation.resume()
+                    return
+                }
                 waiters.append((deadline, continuation))
+                lock.unlock()
             }
         }
 
         func advance(to date: Date) {
-            now = date
-            let due = waiters.filter { $0.deadline <= now }
-            waiters.removeAll { $0.deadline <= now }
+            lock.lock()
+            storage = date
+            let due = waiters.filter { $0.deadline <= storage }
+            waiters.removeAll { $0.deadline <= storage }
+            lock.unlock()
             for item in due { item.continuation.resume() }
         }
     }

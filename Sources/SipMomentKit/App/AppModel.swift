@@ -530,11 +530,48 @@ final class AppModel: ObservableObject {
         container?.coordinator.isFocusSessionActive ?? false
     }
 
-    func setFocusSessionActive(_ active: Bool) {
+    /// 当前专注会话剩余秒数（限时会话）；无截止时间或未在专注返回 nil。
+    var focusSessionRemainingSeconds: Int? {
+        guard let container = container,
+              let until = container.settingsStore.settings.reminder.focusSessionUntil else { return nil }
+        let remaining = Int(until.timeIntervalSince(container.clock.now).rounded(.up))
+        return remaining > 0 ? remaining : nil
+    }
+
+    /// 开始限时专注会话（默认时长取设置中的 `focusPolicy.focusSessionMinutes`）。
+    func startFocusSession(minutes: Int? = nil) {
         guard let container = container else { return }
-        container.coordinator.isFocusSessionActive = active
+        let duration = max(5, minutes ?? container.settingsStore.settings.reminder.focusPolicy.focusSessionMinutes)
+        container.coordinator.startFocusSession(minutes: duration)
+        settings = container.settingsStore.settings
+        // 通知引擎重排唤醒（挂上 focusEnd 唤醒源）
+        Task { [engine = container.engine] in
+            await engine.handle(.settingsChanged(container.settingsStore.settings))
+        }
         refreshAll()
-        showToast(active ? "已进入专注模式，强弹窗将自动抑制" : "已退出专注模式")
+        showToast("已进入专注模式 \(duration) 分钟，期间提醒将静默，结束汇总")
+    }
+
+    /// 结束专注会话：发送静默汇总摘要并恢复提醒节奏。
+    func endFocusSession() {
+        guard let container = container else { return }
+        Task { [weak self, coordinator = container.coordinator, engine = container.engine] in
+            let suppressed = await coordinator.endFocusSession(sendSummary: true)
+            guard let self = self else { return }
+            self.settings = container.settingsStore.settings
+            await engine.handle(.settingsChanged(self.settings))
+            self.refreshAll()
+            self.showToast(suppressed > 0 ? "已退出专注模式（期间静默 \(suppressed) 条提醒）" : "已退出专注模式")
+        }
+    }
+
+    /// 兼容旧调用：true → 按默认时长开始限时专注；false → 结束专注。
+    func setFocusSessionActive(_ active: Bool) {
+        if active {
+            startFocusSession()
+        } else {
+            endFocusSession()
+        }
     }
 
     // MARK: - 暂停

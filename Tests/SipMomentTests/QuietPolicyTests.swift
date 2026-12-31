@@ -94,7 +94,11 @@ enum QuietPolicyTests {
                 try expectEqual(reason, MissReason.manualPause, "应先命中手动暂停")
             },
             TestCase(name: "QuietPolicy 全链通过返回 allow") {
-                let ctx = QuietContext(now: Date())
+                // 固定非午休时刻（10:00），避免测试在真实时钟处于午休时段时误命中 LunchRule
+                let cal = Calendar.sipMoment
+                let day = LocalDate(year: 2024, month: 1, day: 15)
+                let now = cal.date(on: day, minuteOfDay: 600)
+                let ctx = QuietContext(now: now, calendar: cal, checkpointMinute: 600)
                 let policy = QuietPolicy(rules: [ManualPauseRule(), SleepLockRule(), LunchRule()])
                 try expect(policy.evaluate(ctx).isAllowed, "无静默条件应允许")
             }

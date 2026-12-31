@@ -109,6 +109,7 @@ final class AppContainer {
         // 5) 注册静默规则（按 priority 排序，对齐 PRD 7.4(7)；v2 增加一键静默 / 专注抑制）
         let quietRules: [any QuietRule] = [
             SilenceAllRule(),
+            ScheduledDNDRule(),
             ManualPauseRule(),
             SleepLockRule(),
             MeetingWhitelistRule(),
@@ -369,6 +370,15 @@ final class AppContainer {
             }
             self.model.settings = self.settingsStore.settings
             self.model.showToast("严格模式连续跳过 2 次，当日已降级为普通通知")
+        }
+        engine.onFocusSessionEnd = { [weak self] in
+            guard let self = self else { return }
+            let suppressed = await self.coordinator.endFocusSession(sendSummary: true)
+            self.model.settings = self.settingsStore.settings
+            self.model.refreshAll()
+            if suppressed > 0 {
+                self.model.showToast("专注结束：期间 \(suppressed) 条提醒已静默")
+            }
         }
         engine.onDayRollover = { [weak self] day in
             guard let self = self else { return }

@@ -98,6 +98,20 @@ final class SettingsView: NSViewController {
         table[.mergeWindowMinutes] = numberOptions([30, 60, 90, 120], unit: "分钟")
         table[.mergeMaxItems] = numberOptions([2, 3, 4, 5], unit: "条")
         table[.mergeMinIntervalMinutes] = numberOptions([15, 30, 45, 60], unit: "分钟")
+        // v3.0 专注与免打扰
+        table[.focusPreset] = FocusPreset.allCases.map { ChoiceOption(title: $0.displayName, value: $0.rawValue) }
+        table[.focusFullScreenDailyCap] = [
+            ChoiceOption(title: "0 次（禁用全屏）", value: "0"),
+            ChoiceOption(title: "2 次", value: "2"),
+            ChoiceOption(title: "3 次", value: "3"),
+            ChoiceOption(title: "4 次", value: "4"),
+            ChoiceOption(title: "5 次", value: "5"),
+        ]
+        table[.focusFullScreenCooldown] = numberOptions([30, 45, 60, 90], unit: "分钟")
+        table[.focusNotificationDailyCap] = numberOptions([6, 8, 12, 16, 24], unit: "条")
+        table[.focusNotificationMinGap] = numberOptions([10, 15, 20, 30], unit: "分钟")
+        table[.focusSessionMinutes] = numberOptions([25, 40, 50, 90], unit: "分钟")
+        table[.lunchDNDMode] = DNDMode.allCases.map { ChoiceOption(title: $0.displayName, value: $0.rawValue) }
 
         let taskOptions = numberOptions([15, 20, 25, 30, 45, 60, 90, 120, 180, 240], unit: "分钟")
         for (taskID, _) in wellnessTaskOrder {
@@ -342,6 +356,21 @@ final class SettingsView: NSViewController {
         case .mergeMinIntervalMinutes: return String(draft.reminder.mergeMinIntervalMinutes)
         case .taskInterval(let taskID):
             return String(draft.reminder.taskConfigs[taskID]?.intervalMinutes ?? 30)
+        case .focusPreset:
+            return draft.reminder.focusPolicy.preset.rawValue
+        case .focusFullScreenDailyCap:
+            return String(draft.reminder.focusPolicy.fullScreenDailyCap)
+        case .focusFullScreenCooldown:
+            return String(draft.reminder.focusPolicy.fullScreenCooldownMinutes)
+        case .focusNotificationDailyCap:
+            return String(draft.reminder.focusPolicy.notificationDailyCap)
+        case .focusNotificationMinGap:
+            return String(draft.reminder.focusPolicy.notificationMinGapMinutes)
+        case .focusSessionMinutes:
+            return String(draft.reminder.focusPolicy.focusSessionMinutes)
+        case .lunchDNDMode:
+            let window = draft.reminder.focusPolicy.dndWindows.first { $0.id == DNDWindow.lunchPresetID }
+            return (window?.mode ?? .hard).rawValue
         }
     }
 
@@ -372,6 +401,10 @@ final class SettingsView: NSViewController {
         checkboxes[.strongPopupsEnabled]?.state = draft.reminder.strongPopupsEnabled ? .on : .off
         checkboxes[.suppressDuringMeetings]?.state = draft.reminder.suppressDuringMeetings ? .on : .off
         checkboxes[.suppressDuringFocus]?.state = draft.reminder.suppressDuringFocus ? .on : .off
+        // v3.0 专注与免打扰
+        checkboxes[.focusPolicyEnabled]?.state = draft.reminder.focusPolicy.enabled ? .on : .off
+        let hasLunchDND = draft.reminder.focusPolicy.dndWindows.contains { $0.id == DNDWindow.lunchPresetID }
+        checkboxes[.lunchDNDEnabled]?.state = hasLunchDND ? .on : .off
 
         // 下拉选择
         stylePopup?.selectItem(at: draft.reminder.style == .strict ? 1 : 0)
@@ -558,6 +591,18 @@ final class SettingsView: NSViewController {
                 config.strongPopup = isOn
                 draft.reminder.taskConfigs[taskID] = config
             }
+        case .focusPolicyEnabled:
+            draft.reminder.focusPolicy.enabled = isOn
+            draft.reminder.focusPolicy.preset = .custom
+        case .lunchDNDEnabled:
+            if isOn {
+                if !draft.reminder.focusPolicy.dndWindows.contains(where: { $0.id == DNDWindow.lunchPresetID }) {
+                    draft.reminder.focusPolicy.dndWindows.insert(.lunchPreset(mode: .hard), at: 0)
+                }
+            } else {
+                draft.reminder.focusPolicy.dndWindows.removeAll { $0.id == DNDWindow.lunchPresetID }
+            }
+            draft.reminder.focusPolicy.preset = .custom
         }
 
         refreshWellnessStrongStatus()
@@ -658,6 +703,42 @@ final class SettingsView: NSViewController {
                 config.intervalMinutes = v
                 draft.reminder.taskConfigs[taskID] = config
                 if taskID == TaskIDs.water { draft.schedule.intervalMinutes = v }
+            }
+        case .focusPreset:
+            if let preset = FocusPreset(rawValue: value), preset.isApplicable {
+                preset.apply(to: &draft)
+                refreshControls()
+            }
+        case .focusFullScreenDailyCap:
+            if let v = Int(value) {
+                draft.reminder.focusPolicy.fullScreenDailyCap = v
+                draft.reminder.focusPolicy.preset = .custom
+            }
+        case .focusFullScreenCooldown:
+            if let v = Int(value) {
+                draft.reminder.focusPolicy.fullScreenCooldownMinutes = v
+                draft.reminder.focusPolicy.preset = .custom
+            }
+        case .focusNotificationDailyCap:
+            if let v = Int(value) {
+                draft.reminder.focusPolicy.notificationDailyCap = v
+                draft.reminder.focusPolicy.preset = .custom
+            }
+        case .focusNotificationMinGap:
+            if let v = Int(value) {
+                draft.reminder.focusPolicy.notificationMinGapMinutes = v
+                draft.reminder.focusPolicy.preset = .custom
+            }
+        case .focusSessionMinutes:
+            if let v = Int(value) {
+                draft.reminder.focusPolicy.focusSessionMinutes = v
+                draft.reminder.focusPolicy.preset = .custom
+            }
+        case .lunchDNDMode:
+            if let mode = DNDMode(rawValue: value),
+               let index = draft.reminder.focusPolicy.dndWindows.firstIndex(where: { $0.id == DNDWindow.lunchPresetID }) {
+                draft.reminder.focusPolicy.dndWindows[index].mode = mode
+                draft.reminder.focusPolicy.preset = .custom
             }
         }
     }

@@ -27,6 +27,8 @@ final class ReminderEngine {
     var onStrictDegraded: ((Date) -> Void)?
     /// dayRollover 之后由容器重建当日检查点
     var onDayRollover: ((LocalDate) -> Void)?
+    /// v3.0：限时专注会话到点（由容器收尾并发送结束摘要）
+    var onFocusSessionEnd: (() async -> Void)?
 
     // MARK: 内部状态
 
@@ -136,11 +138,16 @@ final class ReminderEngine {
                 desired[WakeupKey.checkpoint(id)] = cp.at
             case .snoozed(let until, _, _):
                 desired[WakeupKey.snooze(id)] = until
-            case .notified(_, let notifiedAt, _):
+            case .notified(let deliveryID, let notifiedAt, _):
                 desired[WakeupKey.window(id)] = notifiedAt.addingTimeInterval(responseWindow)
+                // v3.0：角标降级投递（badge- 前缀）不参与全屏升级
+                if deliveryID.hasPrefix(ReminderStateMachine.badgeDeliveryPrefix) { break }
                 let policy = ctx.policies[cp.taskID] ?? .water
-                let wantsStrong = policy.strongPopup && ctx.settings.reminder.strongPopupsEnabled
-                let wantsLegacy = ctx.settings.strictMode && policy.allowsEscalation
+                let wantsStrong = ReminderRouter.allowsFullScreen(policyStrongPopup: policy.strongPopup,
+                                                                  taskID: cp.taskID,
+                                                                  settings: ctx.settings)
+                let wantsLegacy = policy.allowsEscalation
+                    && ReminderRouter.allowsLegacyEscalation(taskID: cp.taskID, settings: ctx.settings)
                 guard (wantsStrong || wantsLegacy),
                       !ctx.settings.isStrictDegraded(at: ctx.now) else { break }
                 // 同一次通知最多尝试升级一次，避免被上限 / 限流 / 互斥拦下后反复重排过期期限
@@ -185,6 +192,11 @@ final class ReminderEngine {
         let today = LocalDate(date: ctx.now, calendar: calendar)
         desired[WakeupKey.dayRollover] = today.nextDay(in: calendar).startOfDay(in: calendar)
 
+        // v3.0：限时专注会话到点唤醒（持久化在 settings，重启后仍能收尾并发送摘要）
+        if let focusUntil = ctx.settings.reminder.focusSessionUntil {
+            desired[WakeupKey.focusEnd] = focusUntil
+        }
+
         // 取消不再需要的
         for key in wakeups.keys where desired[key] == nil {
             wakeups[key]?.cancel()
@@ -226,6 +238,13 @@ final class ReminderEngine {
         if key == WakeupKey.dayRollover {
             let day = LocalDate(date: clock.now, calendar: calendar)
             await handle(.dayRollover(day))
+            return
+        }
+
+        if key == WakeupKey.focusEnd {
+            // 到点收尾：回调由容器执行（清除持久化的专注时段 + 发送结束摘要），随后重排唤醒源
+            await onFocusSessionEnd?()
+            reconcileWakeups()
             return
         }
 

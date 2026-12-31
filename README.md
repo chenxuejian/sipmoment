@@ -19,6 +19,7 @@
 - **12 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息、**提肛运动 / 盆底肌**，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关、设置间隔与提醒方式（单条「全屏强弹窗」开关）
 - **全屏遮罩强提醒**：默认只开 3 类（喝水 / 护眼 / 起身），每条提醒可独立开启或关闭「全屏强弹窗」（例如把「提肛运动」设为全屏强弹窗）；开启后到点先发系统通知、未响应再升级为全屏，未开启时使用默认提醒方式（系统通知 / 悬浮卡）。全屏渲染按 `request.taskID` 适配全部 12 类提醒（类别徽章 + 任务自身文案；喝水走 30/50/100 ml 三档按钮，其余任务走「已完成，继续工作」）。调度层按任务独立计算最小间隔（20–45 分钟）并做公平轮转：多条同时到期时最久未弹全屏的任务优先，已有全屏展示时不抢占，避免喝水提醒长期独占强弹窗。10 秒倒计时解锁、一键记录 / 完成、长按跳过；居中卡片式大字号布局（类别徽章 → 52pt 主标题 → 22pt 说明 → 96pt 倒计时 + 解锁进度条 → 主次按钮 → 长按跳过），层级清晰、美观大气
 - **融合多提醒（v2.12）**：合并时间窗口内到期的多条强弹窗提醒自动合并为一次「聚合全屏列表」展示（顶部「N 项待办」摘要 + 逐项完成），避免每隔几分钟弹一次全屏打断深度工作；合并规则可配置——合并时间窗口（30–120 分钟）、单次最多合并条数（2–5 条）、合并最小间隔（15–60 分钟，间隔内不重复弹聚合全屏）；组内超量项不丢弃、走独立通道，重要提醒不被遗漏
+- **专注优先策略（v3.0，可选开关，默认关闭）**：在保留既有提醒引擎的前提下加入「集中调度 + 分级路由」。为每条提醒提供 T0 仅记录 / T1 菜单栏角标 / T2 系统通知 / T3 全屏强弹窗四级投递通道，并引入全局注意力预算（全屏每日上限默认 3 次、全局冷却默认 60 分钟；通知每日上限默认 12 次、最小间隔默认 15 分钟），超预算自动降级为角标并记录 `focusBudget` 事件；支持按星期的定时免打扰窗口（hard 全部静默 / soft 仅屏蔽全屏，内置午间 12:00–13:30 预设）；支持限时专注会话（默认 50 分钟，到点自动结束并发送「期间 N 条提醒已静默」摘要）；内置 3 套策略预设（专注优先 / 均衡 / 严格自律），设置页新增「专注与免打扰」卡片，主面板专注按钮显示剩余分钟数
 - **一键静默与自动抑制**：支持静默 2 小时 / 恢复；会议白名单、专注会话 / 专注类应用前台、空闲、午休、睡眠锁屏、达标后自动抑制
 - **严格模式**（可选）：全屏提醒，10 秒倒计时解锁；喝水任务提供 `+30 ml` / `+50 ml` / `+100 ml` 三档按钮，点击即记并立即关闭全屏；支持稍后、长按 3 秒跳过、每日上限与连续跳过降级
 - **悬浮倒计时卡片**（可选）：倒计时自动关闭，不抢焦点；喝水卡同样提供 `+30 ml` / `+50 ml` / `+100 ml` 三档按钮（330×256），点击即记并关闭卡片
@@ -147,7 +148,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **380 个用例 / 35 个测试套件全部通过**：
+当前 **427 个用例 / 38 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -160,7 +161,7 @@ swift build --disable-sandbox
 | QuietPolicy | 勿扰策略 | 12 |
 | SettingsValidator | 设置校验 | 11 |
 | CheckpointGenerator | 检查点生成 | 14 |
-| MergePlanner | 合并规划 | 14 |
+| MergePlanner | 合并规划 | 19 |
 | ReminderStateMachine | 提醒状态机 | 25 |
 | MinuteOfDay | 时刻值对象 | 10 |
 | IntakeEntry | 饮水记录 | 8 |
@@ -186,6 +187,9 @@ swift build --disable-sandbox
 | PerTaskStrongPopup | 单条提醒「全屏强弹窗」开关：模型兼容 / 持久化 / 触发路径 / 默认提醒回落 | 8 |
 | StrongPopupFairness | 强弹窗全类型公平轮转 / 按任务最小间隔 / 已升级互斥 / 每日上限不循环 / 引擎单次升级 | 6 |
 | AppMenu | 退出后台 ⌘Q / 收起到后台 ⌘H、⌘W / 设置 ⌘, / 终止委托不再拦截退出 | 3 |
+| ThemeSwitch | 外观切换 / 主题重绘 / 设置面板隔离 | 6 |
+| MergeReminder | 融合多提醒：合并窗口 / 上限 / 节流顺延 / 聚合升级 / 逐项终结 | 17 |
+| FocusPolicy | 专注优先 v3.0：DND 窗口 / 预设 / 分级路由 / 注意力预算 / reducer 降级 / 专注会话与摘要 | 19 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -279,6 +283,16 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 - **设置界面**：健康提醒 Tab「全屏强弹窗（A 级）」组新增三个下拉——合并时间窗口（30/60/90/120 分钟）、单次最多合并（2/3/4/5 条）、合并最小间隔（15/30/45/60 分钟）；`SettingsValidator` 对应三条新校验（窗口 5–180、条数 1–10、间隔 10–120）；旧版 JSON 缺少三个新字段时回落默认值，不重置整组设置。
 - **回归测试**：新增 `MergeReminderTests`（15 个用例）覆盖设置层（默认值 / Codable 往返 / 旧 JSON 兼容 / 三条校验）、reducer 层（`mergeCandidates` 窗口 / 上限 / 去重 / 开关 / 同状态判定、升级聚合与「全部完成」逐项终结）、节流层（间隔钳制 / 剩余计算 / 引擎顺延排期），全量 406 个测试通过。
 
+### 专注优先策略（v3.0）
+
+- **策略开关与预设**：`ReminderSettings.focusPolicy`（`FocusPolicySettings`，默认 `enabled = false`，不改变既有用户行为）；预设 `.focusFirst`（专注优先：全屏日上限 3、冷却 60 分钟、通知上限 12、间隔 15 分钟、午间 DND hard、仅饮水可全屏）、`.balanced`（均衡：4 / 45 / 16 / 15，饮水 + 起身可全屏）、`.strictSelf`（严格自律：旧严格模式 + 4 类任务全屏）；任何手动改动把预设置回 `.custom`。旧版 JSON 缺字段时逐项回落默认值。
+- **分级路由**：每条任务新增 `deliveryMode`（auto / silent / badge / notification / fullScreen）与 `importance`（1–3）。`ReminderRouter.tier(for:settings:)` 计算投递层级（T0 仅记录、T1 角标、T2 通知、T3 全屏）；策略关闭时退回旧语义。
+- **注意力预算**：`AttentionBudget` 记录全屏次数/最近全屏时刻与通知次数/最近通知时刻；`fullScreenDecision` 同时受 `min(strictDailyCap, fullScreenDailyCap)` 与全局冷却约束，`notificationDecision` 受通知日上限与最小间隔约束。reducer 在通知/全屏阶段预算不足时自动降级为菜单栏角标（`deliveryID` 带 `badge-` 前缀，不排升级），并记录 `focusBudget` 事件；升级阶段另叠加 soft DND 拦截（记 `scheduledDND` reason `soft`）。
+- **定时免打扰**：`DNDWindow` 按星期集合 + 起止分钟定义，支持跨午夜（左闭右开）。`ScheduledDNDRule` 挂在静默链 `SilenceAll` 之后（priority 1，其余规则顺延），仅 hard 窗口且策略开启时生效，抑制原因 `.scheduledDND`。设置页提供午间 12:00–13:30 一键预设与 hard / soft 模式切换。
+- **限时专注会话**：`ReminderSettings` 新增 `focusSessionStartedAt` / `focusSessionUntil`；`ReminderCoordinator.startFocusSession(minutes:)` 写入时段，`ReminderEngine` 排 `WakeupKey.focusEnd` 唤醒，到点触发 `onFocusSessionEnd` → `endFocusSession(sendSummary: true)`：统计期间 `.focusSession` 静默条数，清除持久化会话字段，若条数 > 0 发送「专注结束」摘要通知（`checkpointID = "focus-session"`，不计入通知预算）；专注会话期间 `FocusRule` 返回 `.suppress(.focusSession)`（IDE 白名单命中仍记 `.meetingWhitelist`）。
+- **界面**：设置页健康提醒 Tab 新增「专注与免打扰（v3.0）」卡片：策略启用复选框、预设下拉、全屏日上限 / 冷却、通知日上限 / 间隔、默认专注时长、午间 DND 开关与模式下拉，全部带校验 key；主面板专注按钮支持限时专注，专注中显示「退出专注（剩 N 分）」。
+- **测试**：新增 `FocusPolicyTests`（19 个用例），覆盖 DND 窗口（普通 / 星期 / 跨午夜）与 `ScheduledDNDRule`、三预设、路由层级与 `allowsFullScreen`、全屏/通知预算、设置默认值 / 往返 / 旧 JSON 兼容 / 校验边界、reducer T0 / 角标 / 通知降级 / 冷却降级 / 日上限降级 / soft & hard DND、引擎 `focusEnd` 唤醒与 `badge-` 不排升级；同步修复测试用 `EngineFakeClock` 线程竞态（NSLock + 到点立即唤醒），全量 427 个测试通过。
+
 ## 隐私
 
 - **零网络**：应用自身不发送任何网络请求
@@ -312,7 +326,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 35 个套件（380 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 38 个套件（427 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh
