@@ -151,16 +151,20 @@ final class ReminderEngine {
                     let earliest = last.addingTimeInterval(ReminderStateMachine.strongPopupIntervalSeconds(ctx.settings))
                     if earliest > escalateAt { escalateAt = earliest }
                 }
-                // v2.12 融合提醒：合并最小间隔内不重复弹聚合全屏，顺延升级时点
+                // v2.12 融合提醒：合并最小间隔内不重复弹聚合全屏，顺延升级时点。
+                // 若顺延后超出响应窗口，仍允许排期——到点时 reducer 的合并节流检查
+                // 会保持 notified 不弹（不静默丢弃），等待后续重排或响应窗口自然结束。
                 if wantsStrong,
                    let remaining = ReminderStateMachine.mergeThrottleRemaining(
                        lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx),
                    remaining > escalateAt.timeIntervalSince(ctx.now) {
                     escalateAt = ctx.now.addingTimeInterval(remaining)
+                    desired[WakeupKey.escalate(id)] = escalateAt
+                } else {
+                    // 最早允许时间超出响应窗口：本轮不升级，等待响应窗口自然结束
+                    guard escalateAt < notifiedAt.addingTimeInterval(responseWindow) else { break }
+                    desired[WakeupKey.escalate(id)] = escalateAt
                 }
-                // 最早允许时间超出响应窗口：本轮不升级，等待响应窗口自然结束
-                guard escalateAt < notifiedAt.addingTimeInterval(responseWindow) else { break }
-                desired[WakeupKey.escalate(id)] = escalateAt
             case .escalated(_, _, let unlockableAt):
                 desired[WakeupKey.window(id)] = unlockableAt.addingTimeInterval(responseWindow)
             default:
@@ -244,6 +248,13 @@ final class ReminderEngine {
                 escalationAttempted[identifier] = notifiedAt
             }
             await handle(.escalationDelayElapsed(checkpointID: identifier))
+            // v2.12 融合提醒：若升级被合并节流拦下（状态仍为 notified 且节流剩余 > 0），
+            // 重置升级尝试标记，让 reconcileWakeups 把升级唤醒重排到节流结束后。
+            if case .notified = store.state(of: identifier),
+               let ctx = contextBuilder?(),
+               ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx) != nil {
+                escalationAttempted.removeValue(forKey: identifier)
+            }
         default:
             break
         }

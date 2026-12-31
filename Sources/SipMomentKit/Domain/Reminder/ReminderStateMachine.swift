@@ -185,6 +185,14 @@ public enum ReminderStateMachine {
             guard case .notified(let deliveryID, _, let count) = s[id],
                   let cp = checkpoint(id: id, ctx: ctx) else { break }
 
+            // v2.12 融合提醒：合并最小间隔内不弹聚合全屏（与引擎 reconcileWakeups 顺延语义一致）。
+            // 到点但仍在节流期内 → 保持 notified，由引擎重排升级唤醒到节流结束（不弹、不丢弃）。
+            let policyForThrottle = self.policy(for: cp, ctx: ctx)
+            if policyForThrottle.strongPopup && ctx.settings.reminder.strongPopupsEnabled,
+               ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx) != nil {
+                break
+            }
+
             // 已有其他提醒正在全屏展示：不抢占（保持 notified，由响应窗口兜底），
             // 避免第二条提醒把用户正在看的全屏直接替换掉。
             let hasActiveFullScreen = s.values.contains { state in
@@ -918,6 +926,10 @@ public enum ReminderStateMachine {
     /// 返回的 `MergeGroup` 已按 `mergePriority` 降序、`at` 升序排列，`items[0]` 为主任务。
     /// 窗口为 `settings.reminder.mergeWindowMinutes` 分钟；`mergeEnabled` 关闭或窗口内
     /// 只有触发项本身时返回单元素组（保持原有单项升级行为）。
+    ///
+    /// 窗口内候选不足 `mergeMaxItems` 时，从窗口外补齐（同状态、允许强弹窗、按优先级降序）：
+    /// 对齐 `MergePlanner`「超量降级不丢弃」的设计——宁可多合并展示，
+    /// 也不让溢出提醒滞留 notified 后被响应窗口静默判 missed。
     public static func mergeCandidates(triggerID: String,
                                        states: [String: ReminderState],
                                        ctx: ReduceContext) -> MergeGroup? {
@@ -932,7 +944,8 @@ public enum ReminderStateMachine {
         let window = TimeInterval(max(0, reminder.mergeWindowMinutes) * 60)
         let limit = max(1, reminder.mergeMaxItems)
 
-        var members: [MergeCandidate] = []
+        // 收集所有「允许强弹窗」的已通知候选（先不看窗口）
+        var allCandidates: [MergeCandidate] = []
         var seen = Set<String>()
         for (cid, state) in states {
             guard case .notified = state,
@@ -942,28 +955,44 @@ public enum ReminderStateMachine {
             let strong = pol.strongPopup && ctx.settings.reminder.strongPopupsEnabled
             let legacy = ctx.settings.strictMode && pol.allowsEscalation
             guard strong || legacy else { continue }
-            let delta = abs(cp.at.timeIntervalSince(triggerCP.at))
-            guard delta <= window else { continue }
-            members.append(MergeCandidate(checkpoint: cp, state: state, mergePriority: pol.mergePriority))
+            allCandidates.append(MergeCandidate(checkpoint: cp, state: state, mergePriority: pol.mergePriority))
         }
-        guard !members.isEmpty else { return nil }
+        guard !allCandidates.isEmpty else { return nil }
 
-        // 贪心分组：从触发项开始，按时间排序后取窗口内同状态候选
-        let sorted = members.sorted {
-            if $0.checkpoint.at != $1.checkpoint.at { return $0.checkpoint.at < $1.checkpoint.at }
+        // 窗口内候选（与触发项 |Δat| ≤ window 且同状态）
+        var inWindow: [MergeCandidate] = []
+        var outWindow: [MergeCandidate] = []
+        for cand in allCandidates {
+            let delta = abs(cand.checkpoint.at.timeIntervalSince(triggerCP.at))
+            if delta <= window && cand.state.mergeKind == (states[triggerID]!.mergeKind) {
+                inWindow.append(cand)
+            } else {
+                outWindow.append(cand)
+            }
+        }
+        guard !inWindow.isEmpty else { return nil }
+
+        // 组内按 mergePriority 降序、at 升序排列
+        inWindow.sort {
             if $0.mergePriority != $1.mergePriority { return $0.mergePriority > $1.mergePriority }
+            if $0.checkpoint.at != $1.checkpoint.at { return $0.checkpoint.at < $1.checkpoint.at }
             return $0.checkpoint.id < $1.checkpoint.id
         }
-        var bucket: [MergeCandidate] = [sorted[0]]
-        for cand in sorted.dropFirst() {
-            let delta = abs(cand.checkpoint.at.timeIntervalSince(triggerCP.at))
-            let sameState = cand.state.mergeKind == (states[triggerID]!.mergeKind)
-            if delta <= window && sameState { bucket.append(cand) } else { break }
+
+        // 窗口内候选不足 mergeMaxItems 时，从窗口外补齐（同状态、允许强弹窗、按优先级降序）
+        if inWindow.count < limit {
+            outWindow.sort {
+                if $0.mergePriority != $1.mergePriority { return $0.mergePriority > $1.mergePriority }
+                if $0.checkpoint.at != $1.checkpoint.at { return $0.checkpoint.at < $1.checkpoint.at }
+                return $0.checkpoint.id < $1.checkpoint.id
+            }
+            for cand in outWindow {
+                if inWindow.count >= limit { break }
+                inWindow.append(cand)
+            }
         }
-        let chosen = Array(bucket.sorted {
-            if $0.mergePriority != $1.mergePriority { return $0.mergePriority > $1.mergePriority }
-            return $0.checkpoint.at < $1.checkpoint.at
-        }.prefix(limit))
+
+        let chosen = Array(inWindow.prefix(limit))
         return MergeGroup(items: chosen.map(\.checkpoint))
     }
 
@@ -1007,6 +1036,8 @@ public enum ReminderStateMachine {
                 guard deadline <= ctx.now.addingTimeInterval(dueTolerance) else { continue }
             }
             if strong, strongPopupThrottleRemaining(for: c.taskID, ctx: ctx) != nil { continue }
+            // v2.12 融合提醒：合并最小间隔内不弹聚合全屏，节流期内所有强弹窗候选均不参与仲裁
+            if strong, ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx) != nil { continue }
             let lastShown = lastStrongPopupDate(for: c.taskID, ctx: ctx) ?? .distantPast
             candidates.append((cid, lastShown, pol.mergePriority))
         }

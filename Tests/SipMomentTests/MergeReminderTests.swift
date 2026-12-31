@@ -285,7 +285,7 @@ enum MergeReminderTests {
                 try expectEqual(group.secondary?.id, "s1", "次项为 standUp")
             },
 
-            TestCase(name: "mergeCandidates：超出 mergeMaxItems 的部分不进入组（溢出走独立通道）") {
+            TestCase(name: "mergeCandidates：超出 mergeMaxItems 的窗口内候选不进组，但窗口外候选可补齐（不静默丢弃）") {
                 let now = cal.date(on: day, minuteOfDay: 631)
                 var settings = AppSettings.default
                 settings.reminder.mergeWindowMinutes = 30
@@ -304,6 +304,7 @@ enum MergeReminderTests {
                     stand.id: .notified(deliveryID: "ds", notifiedAt: stand.at, snoozeCount: 0)
                 ]
                 let group = try expectNotNil(ReminderStateMachine.mergeCandidates(triggerID: water.id, states: states, ctx: ctx))
+                // 窗口内 3 项 ≥ maxItems=2 → 取优先级前 2，溢出项 eye 不进组（窗口内已满，不丢弃也不超量）
                 try expectEqual(group.items.count, 2, "maxItems=2 时组内最多 2 项")
                 try expectEqual(group.items.map(\.id), ["w1", "s1"], "取优先级前 2（water 100 > standUp 60）")
             },
@@ -328,7 +329,7 @@ enum MergeReminderTests {
                 try expectNil(group.secondary)
             },
 
-            TestCase(name: "mergeCandidates：非强弹窗候选与窗口外候选不参与合并") {
+            TestCase(name: "mergeCandidates：非强弹窗候选不参与合并；窗口外候选仅在不足 maxItems 时补齐") {
                 let now = cal.date(on: day, minuteOfDay: 631)
                 var settings = AppSettings.default
                 settings.reminder.mergeWindowMinutes = 5   // 300 秒窗口
@@ -350,8 +351,34 @@ enum MergeReminderTests {
                     plain.id: .notified(deliveryID: "dp", notifiedAt: plain.at, snoozeCount: 0)
                 ]
                 let group = try expectNotNil(ReminderStateMachine.mergeCandidates(triggerID: water.id, states: states, ctx: ctx))
+                // 窗口内只有 w1/n1（plain 非强弹窗不参与），maxItems=3 不足 → 从窗口外补齐 far（优先级 60 > plain 不参与）
+                try expectEqual(group.items.map(\.id), ["w1", "n1", "f1"],
+                                "窗口内不足 maxItems 时应从窗口外按优先级补齐（far 60 优先于非强弹窗 plain）")
+                try expect(!group.items.contains(where: { $0.id == "p1" }),
+                            "非强弹窗候选（plain）任何情况下都不参与合并")
+            },
+
+            TestCase(name: "mergeCandidates：窗口内候选已满 maxItems 时窗口外候选不参与（不超量合并）") {
+                let now = cal.date(on: day, minuteOfDay: 631)
+                var settings = AppSettings.default
+                settings.reminder.mergeWindowMinutes = 5
+                settings.reminder.mergeMaxItems = 2
+                let water = cp("w1", taskID: TaskIDs.water, minute: 630)
+                let near = cp("n1", taskID: TaskIDs.eyeRest, minute: 630, second: 30)
+                let far = cp("f1", taskID: TaskIDs.standUp, minute: 636) // 窗口外，优先级更高
+                let ctx = makeContext(now: now, settings: settings,
+                                      checkpoints: [water, near, far],
+                                      policies: [TaskIDs.water: strongPolicy(priority: 100),
+                                                 TaskIDs.eyeRest: strongPolicy(priority: 40),
+                                                 TaskIDs.standUp: strongPolicy(priority: 60)])
+                let states: [String: ReminderState] = [
+                    water.id: .notified(deliveryID: "dw", notifiedAt: water.at, snoozeCount: 0),
+                    near.id: .notified(deliveryID: "dn", notifiedAt: near.at, snoozeCount: 0),
+                    far.id: .notified(deliveryID: "df", notifiedAt: far.at, snoozeCount: 0)
+                ]
+                let group = try expectNotNil(ReminderStateMachine.mergeCandidates(triggerID: water.id, states: states, ctx: ctx))
                 try expectEqual(group.items.map(\.id), ["w1", "n1"],
-                                "窗口外（far）与非强弹窗（plain）候选均不参与合并")
+                                "窗口内已满 maxItems=2，窗口外 far 不参与（不超量合并）")
             },
 
             TestCase(name: "mergeCandidates：不同状态（planned）候选不参与合并") {
@@ -556,6 +583,45 @@ enum MergeReminderTests {
                 pumpMain(0.2)
                 try expectEqual(recorder.fullScreen.count, 1, "只弹一次全屏")
                 try expectEqual(recorder.fullScreen.first?.taskID, TaskIDs.water, "弹的是 water 提醒")
+                try expectEqual(MainActor.assumeIsolated { store.state(of: water.id).kindLabel }, "escalated",
+                                "升级后状态应为 escalated")
+            },
+
+            TestCase(name: "引擎排期：合并节流期内升级唤醒到点 → 不弹全屏、保持 notified，节流结束后重排再弹") {
+                // 场景：升级唤醒在节流期内被 reducer 合并节流检查拦下（保持 notified），
+                // 引擎应重置升级尝试标记并重排到节流结束时刻，到点后再弹。
+                let water = cp("w1", taskID: TaskIDs.water, minute: 630)
+                var settings = AppSettings.default
+                settings.reminder.strongPopupMinIntervalMinutes = 20
+                settings.reminder.escalationDelaySeconds = 60
+                settings.reminder.mergeMinIntervalMinutes = 15
+                let now = cal.date(on: day, minuteOfDay: 631) // 10:31
+                let policies: [TaskID: CheckpointPolicy] = [TaskIDs.water: strongPolicy(priority: 100, logWater: true)]
+                // 14 分钟前刚做过聚合展示 → 15 分钟合并最小间隔还剩 60 秒
+                // 升级时刻 = notifiedAt(10:30) + 60s = 10:31:00，节流剩余 60s > 0 → 到点被拦下
+                let lastMerged = now.addingTimeInterval(-840)
+                let (engine, clock, store, recorder) = MainActor.assumeIsolated {
+                    makeEngine(now: now, checkpoints: [water], policies: policies,
+                               settings: settings, lastMergedPopupAt: lastMerged)
+                }
+                MainActor.assumeIsolated {
+                    store.replaceCheckpoints([water])
+                    store.replaceStates([water.id: .notified(deliveryID: "dw", notifiedAt: water.at, snoozeCount: 0)])
+                    engine.load(checkpoints: [water], day: day)
+                }
+                pumpMain(0.2)
+                // 升级时刻 10:31:00 已到（now=10:31:00），但合并节流剩余 60s → 不应弹全屏
+                try expect(recorder.fullScreen.isEmpty, "合并节流期内不应弹全屏")
+                try expectEqual(MainActor.assumeIsolated { store.state(of: water.id).kindLabel }, "notified",
+                                "节流期内状态应保持 notified")
+                // 节流剩余 60s → 重排升级唤醒到 10:32:00（节流结束）
+                let throttleEnd = now.addingTimeInterval(60)
+                MainActor.assumeIsolated { clock.advance(to: throttleEnd) }
+                let fired = waitOnMain(until: { !recorder.fullScreen.isEmpty })
+                try expect(fired, "节流结束后的重排时刻应弹全屏")
+                pumpMain(0.2)
+                try expectEqual(recorder.fullScreen.count, 1, "只弹一次全屏")
+                try expectEqual(recorder.fullScreen.first?.taskID, TaskIDs.water)
                 try expectEqual(MainActor.assumeIsolated { store.state(of: water.id).kindLabel }, "escalated",
                                 "升级后状态应为 escalated")
             },
