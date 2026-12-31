@@ -18,6 +18,8 @@ final class ReminderCoordinator {
     private let stateStore: ReminderStateStore
     private let clock: Clock
     private let calendar: Calendar
+    /// 开发 / 测试预览：强弹窗不计入每日配额（`DevPreview`）。正式环境恒为 false。
+    private let devPreview: Bool
 
     // MARK: 系统状态快照（由 AppContainer 注入）
 
@@ -68,7 +70,8 @@ final class ReminderCoordinator {
          settingsStore: SettingsStore,
          stateStore: ReminderStateStore,
          clock: Clock,
-         calendar: Calendar) {
+         calendar: Calendar,
+         devPreview: Bool = DevPreview.current) {
         self.tasks = tasks
         self.channels = channels
         self.quietRules = quietRules
@@ -79,6 +82,7 @@ final class ReminderCoordinator {
         self.stateStore = stateStore
         self.clock = clock
         self.calendar = calendar
+        self.devPreview = devPreview
     }
 
     // MARK: 检查点
@@ -177,7 +181,8 @@ final class ReminderCoordinator {
             lastStrongPopupAt: lastStrongPopupAt,
             lastStrongPopupAtByTask: lastStrongPopupAtByTask,
             lastMergedPopupAt: lastMergedPopupAt,
-            attentionBudget: budget
+            attentionBudget: budget,
+            devPreview: devPreview
         )
     }
 
@@ -269,7 +274,10 @@ final class ReminderCoordinator {
         strictEscalationsToday = (try? eventRepo.strictEscalationCount(on: day)) ?? 0
         consecutiveLongPressSkips = (try? eventRepo.consecutiveLongPressSkips(on: day)) ?? 0
         let events = (try? eventRepo.events(on: day)) ?? []
-        let escalations = events.filter { $0.kind == "escalated" }
+        // 开发预览写入的 escalated 事件（reason = devPreview）不计入正式计数与限频恢复
+        let escalations = events.filter {
+            $0.kind == "escalated" && !DevPreview.isDevPreviewEscalation(reason: $0.reason)
+        }
         lastStrongPopupAt = escalations.map(\.occurredAtUTC).max()
         // 同一时刻写入的多个 escalated 事件属于同一次聚合弹窗，按弹窗去重计数
         fullScreenPopupsToday = Set(escalations.map { $0.occurredAtUTC.timeIntervalSince1970 }).count
@@ -287,9 +295,13 @@ final class ReminderCoordinator {
     }
 
     func noteStrictEscalation(taskID: TaskID) {
-        strictEscalationsToday += 1
-        fullScreenPopupsToday += 1
         let now = clock.now
+        // 开发预览：不占当日配额（严格模式日上限 / 专注全屏日预算），但仍刷新限频时间戳，
+        // 保证按任务最小间隔、全局冷却、合并最小间隔等限频规则照常生效。
+        if !devPreview {
+            strictEscalationsToday += 1
+            fullScreenPopupsToday += 1
+        }
         lastStrongPopupAt = now
         lastStrongPopupAtByTask[taskID] = now
     }

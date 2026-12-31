@@ -50,6 +50,9 @@ public struct ReduceContext {
     public var lastMergedPopupAt: Date?
     /// v3.0：当日已消耗的注意力预算（专注策略开启时用于全局全屏冷却 / 日上限 / 通知降级）
     public var attentionBudget: AttentionBudget
+    /// 开发 / 测试预览：强弹窗不计入每日配额（不受 `strictDailyCap` 拦截），
+    /// 写入的 `escalated` 事件带 `DevPreview.escalatedEventReason` 标记。正式环境恒为 false。
+    public var devPreview: Bool
 
     public init(now: Date,
                 schedule: WorkSchedule,
@@ -67,7 +70,8 @@ public struct ReduceContext {
                 lastStrongPopupAt: Date? = nil,
                 lastStrongPopupAtByTask: [TaskID: Date] = [:],
                 lastMergedPopupAt: Date? = nil,
-                attentionBudget: AttentionBudget = AttentionBudget()) {
+                attentionBudget: AttentionBudget = AttentionBudget(),
+                devPreview: Bool = false) {
         self.now = now
         self.schedule = schedule
         self.settings = settings
@@ -85,6 +89,7 @@ public struct ReduceContext {
         self.lastStrongPopupAtByTask = lastStrongPopupAtByTask
         self.lastMergedPopupAt = lastMergedPopupAt
         self.attentionBudget = attentionBudget
+        self.devPreview = devPreview
     }
 }
 
@@ -237,7 +242,8 @@ public enum ReminderStateMachine {
             }
 
             // 每日上限：达到后降级为普通通知（不记 Missed，因为它确实被通知了）
-            if ctx.strictEscalationsToday >= ctx.settings.reminder.strictDailyCap {
+            // 开发预览（ctx.devPreview）下测试弹窗不计入每日配额，不受上限拦截。
+            if !ctx.devPreview, ctx.strictEscalationsToday >= ctx.settings.reminder.strictDailyCap {
                 fx.append(.persist(record(cp: cp, kind: "strictDailyCap",
                                           before: "notified", after: "notified",
                                           reason: MissReason.strictDailyCap.rawValue,
@@ -328,6 +334,7 @@ public enum ReminderStateMachine {
                 s[member.id] = .escalated(windowID: windowID, shownAt: ctx.now, unlockableAt: unlockableAt)
                 fx.append(.persist(record(cp: member, kind: "escalated",
                                           before: "notified", after: "escalated",
+                                          reason: ctx.devPreview ? DevPreview.escalatedEventReason : nil,
                                           ctx: ctx,
                                           snoozeCount: member.id == id ? count : nil)))
             }

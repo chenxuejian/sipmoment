@@ -134,7 +134,10 @@ public final class ReminderStateStore {
         var lastKind: [String: String] = [:]
         var strictTriggered = 0
         for event in events.sorted(by: { $0.occurredAtUTC < $1.occurredAtUTC }) {
-            if event.kind == "escalated" { strictTriggered += 1 }
+            // 开发预览（reason = devPreview）的强弹窗不计入当日强弹窗次数
+            if event.kind == "escalated", !DevPreview.isDevPreviewEscalation(reason: event.reason) {
+                strictTriggered += 1
+            }
             guard let checkpointID = event.checkpointID else { continue }
             switch event.kind {
             case "completed", "skipped", "missed":

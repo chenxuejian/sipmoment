@@ -74,11 +74,17 @@ public final class SQLiteReminderEventRepository: ReminderEventRepository {
         return before
     }
 
+    /// 当日强弹窗次数（按「弹窗」计数，供 `strictDailyCap` 每日上限与重启恢复使用）。
+    ///
+    /// 一次合并弹窗会为组内每个条目各写一条 `escalated` 事件（同一 `occurred_at_utc`），
+    /// 必须按时间戳去重，否则 3 项聚合弹窗会被算成 3 次、半上午就打满 8 次上限；
+    /// 同时排除开发预览写入的 `reason = devPreview` 事件（开发阶段测试不计入正式额度）。
     public func strictEscalationCount(on date: LocalDate) throws -> Int {
         try db.query("""
-        SELECT COUNT(*) AS c FROM reminder_events
-        WHERE local_date = ? AND kind = 'escalated';
-        """, [.text(date.iso)]).first?.int("c") ?? 0
+        SELECT COUNT(DISTINCT occurred_at_utc) AS c FROM reminder_events
+        WHERE local_date = ? AND kind = 'escalated'
+          AND COALESCE(reason, '') != ?;
+        """, [.text(date.iso), .text(DevPreview.escalatedEventReason)]).first?.int("c") ?? 0
     }
 
     /// 当日**连续的**「长按退出」次数（用于降级判断，B12）。

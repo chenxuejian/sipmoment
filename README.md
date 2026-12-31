@@ -148,7 +148,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **445 个用例 / 39 个测试套件全部通过**：
+当前 **453 个用例 / 40 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -191,6 +191,7 @@ swift build --disable-sandbox
 | MergeReminder | 融合多提醒：合并窗口 / 上限 / 节流顺延 / 聚合升级 / 逐项终结 | 17 |
 | FocusPolicy | 专注优先 v3.0：DND 窗口 / 预设 / 分级路由 / 注意力预算 / reducer 降级 / 专注会话与摘要 | 19 |
 | ReminderBatchCenter | 统一处理提醒 v3.1：12 项列表 / 状态与可编辑字段 / 批量选择与修改 / 统一确认 / 取消二次确认 / 保存失败保留草稿 / 保存反馈 | 18 |
+| StrongPopupQuota | 强弹窗每日配额 v3.2：正式环境 8 次/日（聚合弹窗按弹窗去重）/ 开发预览测试不计入配额 / 限频规则仍生效 | 8 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -220,6 +221,7 @@ SIPMOMENT_DEBUG_SKIP_ONBOARDING=1  # 跳过首次引导
 SIPMOMENT_DEBUG_ADVANCED=1      # 默认展开设置页「高级选项」（走查用）
 SIPMOMENT_DEBUG_SCROLL_TO_BOTTOM=1 # 设置页滚动到底部，便于核验长列表末尾项（走查用）
 SIPMOMENT_DATA_DIR=/tmp/xxx     # 覆盖数据目录，走查时隔离真实记录
+SIPMOMENT_DEV_PREVIEW=1          # 显式开发预览：强弹窗测试不计入每日 8 次上限（隔离目录 / SIPMOMENT_DEBUG_* 亦自动视为开发预览）
 ```
 
 ### UI 走查
@@ -305,6 +307,15 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 - **实现**：领域层 `Domain/Reminder/ReminderBatchCenter.swift`（`ReminderBatchRow / ReminderBatchEdit / ReminderBatchSubmission / ReminderBatchCenter / ReminderBatchSession / TaskDisplayCatalog`），视图 `Features/Overlay/ReminderBatchView.swift`（`ReminderBatchOverlayView` + 私有行视图），窗口 `OverlayWindowController.presentReminderBatch / dismissReminderBatch`（`ReminderBatchWindow` 支持 Esc 关闭），容器 `AppContainer.presentReminderBatchCenter / applyReminderBatchSubmission`。设置页 `wellnessTaskOrder` / `symbol(for:)` 改为委托领域层 `TaskDisplayCatalog`，避免领域层依赖 UI。
 - **测试**：新增 `ReminderBatchCenterTests`（18 个用例），覆盖列表顺序与字段读取、状态文案、间隔补档、批量只影响已选 / 忽略无效值 / 空选择与空修改提示、`describe` 与星级、逐字段变更描述、回写同步 `strongPopup` 与旧字段并通过 `SettingsValidator.validate`、自动模式不回改 `strongPopup`、单选 / 全选 / 取消全选、单行编辑与重置、仅保存 vs 统一确认、取消流程（直接取消 / 二次确认 / 继续编辑 / 放弃）、保存失败保留草稿、成功反馈、保存消息拼接与截断；全量 445 个测试通过。
 
+### 全屏强弹窗每日配额与开发预览豁免（v3.2）
+
+- **正式环境每日上限 8 次**：`ReminderSettings.strictDailyCap`（默认 8，本机 = 8）为每日强弹窗硬配额；达上限后 reducer 不再升级全屏（保持 `notified`、记一条 `strictDailyCap`、降级为普通通知），并按任务最小间隔 / 合并最小间隔 / 公平仲裁继续限频。
+- **计数口径修正（聚合弹窗按弹窗去重）**：一次合并弹窗会为组内每个条目各写一条 `escalated` 事件（同一 `occurred_at_utc`），原 `SQLiteReminderEventRepository.strictEscalationCount` 用 `COUNT(*)` 导致 3 项聚合被算成 3 次（今日上午实际 5 次弹窗被记成 10 条、重启恢复后直接 ≥8，11:01 起全天不再弹全屏）。现改为 `COUNT(DISTINCT occurred_at_utc)` 按弹窗计数，与内存 `noteStrictEscalation` 一次弹窗 +1 对齐；`refreshCounters` 同样按时间戳去重恢复。
+- **开发预览不计入上限**：`DevPreview`（`Domain/Reminder/StrongPopupQuota.swift`）在 `SIPMOMENT_DEV_PREVIEW=1`、设置 `SIPMOMENT_DATA_DIR` 或任一 `SIPMOMENT_DEBUG_*` 时激活。开发预览下：reducer 跳过 `strictDailyCap` 拦截（`ReduceContext.devPreview`）；`escalated` 事件写 `reason = "devPreview"`；`noteStrictEscalation` 不累加 `strictEscalationsToday / fullScreenPopupsToday`，但仍刷新 `lastStrongPopupAt / lastStrongPopupAtByTask`，按任务最小间隔、合并节流、全局冷却照常生效；`strictEscalationCount`、`refreshCounters`、`ReminderStateStore.stats` 均排除 `devPreview` 行。正式环境（无上述环境变量）完全不受影响。
+- **触发逻辑不变**：仍走检查点 → 普通通知 → 升级延迟（`escalationDelaySeconds`）→ 静默链 → 合并 / 公平仲裁 → 全屏强弹窗；没有新增绕过路径。
+- **实测（正式实例）**：覆盖安装并重启正式实例后，`strictEscalationCount` 由 10 恢复为 5（上午 5 次弹窗），预留的 3 次额度立即生效；18:00 检查点触发通知，18:01 按既有逻辑弹出合并强弹窗（water + eyeRest + standUp，聚合组只计 1 次，当日计数 5 → 6，3 条 `escalated` 事件 `reason` 为空、无 `devPreview` 标记）。
+- **测试**：新增 `StrongPopupQuota` 套件（8 个用例），覆盖 `DevPreview` 环境判定（正式 / 显式开关 / 隔离目录 / 调试变量）、正式环境达上限拦截且第 8 次仍可弹、开发预览达上限仍弹且事件带 `devPreview` 标记不写 `strictDailyCap`、开发预览仍执行按任务最小间隔与合并节流、`strictEscalationCount` 聚合去重与排除 `devPreview`、`stats` 排除 `devPreview`、重启恢复 / 计数（`Coordinator` 开发模式不递增计数但刷新限频时间戳，正式模式 +1）；全量 453 个测试通过，UI 走查 11 场景存活。
+
 ## 隐私
 
 - **零网络**：应用自身不发送任何网络请求
@@ -338,7 +349,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 39 个套件（445 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 40 个套件（453 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh
