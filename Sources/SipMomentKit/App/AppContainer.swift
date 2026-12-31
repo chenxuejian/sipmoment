@@ -306,6 +306,9 @@ final class AppContainer {
                             )
                         ]
                     ))
+                case "batch":
+                    // v3.1 演示：统一处理提醒强弹窗（一屏集中查看 / 批量选择 / 批量修改 / 统一确认）
+                    self.model.openReminderBatchCenter()
                 case "floatingcard":
                     let delivery = Delivery(
                         id: "debug-delivery",
@@ -625,6 +628,7 @@ final class AppContainer {
         frontmostMonitor.stop()
         model?.stopTimers()
         overlayController.dismissAllFullScreen()
+        overlayController.dismissReminderBatch()
         overlayController.dismissFloatingCard()
         settingsWindowController?.close()
         onboardingController?.close()
@@ -633,6 +637,87 @@ final class AppContainer {
         notificationService.clearAllNotifications()
         try? database.execute("PRAGMA wal_checkpoint(TRUNCATE);")
         log.event("terminationPrepared")
+    }
+
+    // MARK: - 统一处理提醒（强弹窗，v3.1）
+
+    /// 打开「统一处理提醒」强弹窗：一屏集中展示全部提醒项，支持查看、批量选择、批量修改、统一确认。
+    /// 全应用同一时间只展示这一个弹窗，保存/统一确认后统一生效；不会按事件逐个弹窗。
+    func presentReminderBatchCenter() {
+        guard !overlayController.hasReminderBatchWindow else { return }
+        let session = ReminderBatchSession(settings: settingsStore.settings,
+                                           statuses: batchStatusTexts(),
+                                           pendingCheckpointIDs: pendingReminderCheckpointIDs())
+        overlayController.presentReminderBatch(session: session, onSubmit: { [weak self] submission in
+            guard let self = self else { return .failure("应用状态不可用，请重试") }
+            return self.applyReminderBatchSubmission(submission)
+        }, onClose: { [weak self] cancelled in
+            guard let self = self, cancelled else { return }
+            self.model.showToast("已取消修改，提醒设置保持不变")
+        })
+    }
+
+    /// 各提醒项的状态文案（与主面板倒计时同源）：有待确认提醒优先提示，其次显示下次提醒时刻。
+    private func batchStatusTexts() -> [TaskID: String] {
+        let now = clock.now
+        let settings = settingsStore.settings
+        var pendingByTask: [TaskID: Int] = [:]
+        for (checkpointID, state) in stateStore.states {
+            switch state {
+            case .notified, .escalated:
+                guard let cp = stateStore.checkpoints.first(where: { $0.id == checkpointID }) else { continue }
+                pendingByTask[cp.taskID, default: 0] += 1
+            default:
+                break
+            }
+        }
+        var result: [TaskID: String] = [:]
+        for item in TaskDisplayCatalog.order {
+            let taskID = item.taskID
+            guard settings.reminder.taskConfigs[taskID]?.enabled ?? false else { continue }
+            if let pending = pendingByTask[taskID], pending > 0 {
+                result[taskID] = "待确认 \(pending) 条提醒"
+                continue
+            }
+            if let next = stateStore.nextCheckpoint(after: now, taskID: taskID) {
+                let minute = calendar.component(.minute, from: next.at)
+                let hour = calendar.component(.hour, from: next.at)
+                let minutes = max(0, Int(next.at.timeIntervalSince(now) / 60))
+                result[taskID] = String(format: "下次 %02d:%02d · 还有 %d 分钟", hour, minute, minutes)
+            } else {
+                result[taskID] = "今日没有更多检查点"
+            }
+        }
+        return result
+    }
+
+    /// 当前待确认（notified / escalated）的检查点 ID；统一确认时一次性标记完成。
+    private func pendingReminderCheckpointIDs() -> [String] {
+        stateStore.states.compactMap { (id, state) in
+            switch state {
+            case .notified, .escalated: return id
+            default: return nil
+            }
+        }.sorted()
+    }
+
+    /// 应用一次统一提交：保存草稿修改 +（可选）统一确认待处理提醒，返回弹窗内联反馈。
+    private func applyReminderBatchSubmission(_ submission: ReminderBatchSubmission) -> ReminderBatchOutcome {
+        var confirmed = 0
+        if submission.hasPendingToConfirm {
+            confirmed = submission.pendingCheckpointIDs.count
+            model.completeAll(checkpointIDs: submission.pendingCheckpointIDs)
+        }
+        if submission.hasSettingsChanges {
+            guard model.saveSettings(submission.candidateSettings) else {
+                let first = model.validationErrors.sorted { $0.key.rawValue < $1.key.rawValue }.first
+                let detail = first.map { "\($0.key.displayName)\($0.value)" } ?? "设置校验未通过"
+                return .failure("保存失败：\(detail)")
+            }
+        }
+        let message = ReminderBatchCenter.saveMessage(changes: submission.changes, confirmedCount: confirmed)
+        model.showToast(message)
+        return .ok(message)
     }
 
     // MARK: 设置副作用

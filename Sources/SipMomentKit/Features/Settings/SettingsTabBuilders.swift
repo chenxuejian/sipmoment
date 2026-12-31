@@ -328,37 +328,13 @@ extension SettingsView {
 
     // MARK: - Tab：健康提醒（12 类 + 强弹窗规则）
 
-    static let wellnessTaskOrder: [(TaskID, String)] = [
-        (TaskIDs.water, "喝水 / 补水"),
-        (TaskIDs.eyeRest, "护眼远眺"),
-        (TaskIDs.standUp, "久坐起身活动"),
-        (TaskIDs.stretch, "拉伸与微运动"),
-        (TaskIDs.posture, "颈肩姿势 / 人体工学"),
-        (TaskIDs.breathing, "呼吸放松 / 减压"),
-        (TaskIDs.microBreak, "通用微休息 / 长休息"),
-        (TaskIDs.pelvicFloor, "提肛运动 / 盆底肌"),
-        (TaskIDs.pomodoro, "专注与番茄钟"),
-        (TaskIDs.bedtime, "下班 / 作息 / 睡前护眼"),
-        (TaskIDs.screenTime, "屏幕使用时间 / 数字健康"),
-        (TaskIDs.sunlight, "户外与自然光照"),
-    ]
+    /// 健康提醒展示顺序（统一由领域目录 `TaskDisplayCatalog` 提供，与统一处理弹窗共用）。
+    static var wellnessTaskOrder: [(TaskID, String)] {
+        TaskDisplayCatalog.order.map { ($0.taskID, $0.name) }
+    }
 
     static func symbol(for taskID: TaskID) -> String {
-        switch taskID {
-        case TaskIDs.water: return "drop.fill"
-        case TaskIDs.eyeRest: return "eye"
-        case TaskIDs.standUp: return "figure.stand"
-        case TaskIDs.stretch: return "figure.flexibility"
-        case TaskIDs.posture: return "figure.seated.side"
-        case TaskIDs.breathing: return "wind"
-        case TaskIDs.microBreak: return "cup.and.saucer"
-        case TaskIDs.pelvicFloor: return "heart"
-        case TaskIDs.pomodoro: return "timer"
-        case TaskIDs.bedtime: return "moon.stars"
-        case TaskIDs.screenTime: return "desktopcomputer"
-        case TaskIDs.sunlight: return "sun.max"
-        default: return "bell"
-        }
+        TaskDisplayCatalog.symbol(for: taskID)
     }
 
     static func tierTint(for tier: ReminderTier) -> NSColor {

@@ -1,6 +1,6 @@
 # SipMoment 提醒减噪与「专注优先」调度设计（v3.0 提案）
 
-> 状态：**核心已实施（v3.0，2026-12-31）**：Phase 1/2 的领域模型与调度接入已完成——`FocusPolicy.swift`（DNDWindow / FocusPreset / DeliveryTier / ReminderRouter / AttentionBudget）、`ScheduledDNDRule`、reducer 分级投递与预算降级、engine `focusEnd` 唤醒、coordinator 专注会话与结束摘要、设置页「专注与免打扰」卡片、主面板限时专注按钮，`FocusPolicyTests` 19 用例。**未实施**：`.deferred` 顺延队列与时段 Digest 摘要卡片、任务分级表编辑 UI（`deliveryMode` / `importance` 仅有模型与校验）、DND 多窗口增删 UI、策略迁移提示弹窗、诊断页预算/顺延展示。
+> 状态：**核心已实施（v3.0，2026-12-31）**：Phase 1/2 的领域模型与调度接入已完成——`FocusPolicy.swift`（DNDWindow / FocusPreset / DeliveryTier / ReminderRouter / AttentionBudget）、`ScheduledDNDRule`、reducer 分级投递与预算降级、engine `focusEnd` 唤醒、coordinator 专注会话与结束摘要、设置页「专注与免打扰」卡片、主面板限时专注按钮，`FocusPolicyTests` 19 用例。**已实施（v3.1，2026-12-31，手动入口）**：统一处理提醒强弹窗（`ReminderBatchCenter` / `ReminderBatchOverlayView`）——单实例集中查看全部 12 类提醒项的状态与可编辑字段、批量选择与批量修改、统一确认待处理提醒、仅保存修改、取消二次确认、保存反馈，每项展示 `deliveryMode` / `importance` 并可编辑，入口为主面板「统一处理」与 `SIPMOMENT_DEBUG_OPEN=batch`，`ReminderBatchCenterTests` 18 用例；它由用户手动打开，**不是**下面所说的按事件自动弹出的 Digest。**仍未实施**：`.deferred` 顺延队列与按时段自动弹出的 Digest 摘要卡片、多提醒聚合为单个弹窗的自动触发（当前仅 v2.12 同刻合并 / 聚合列表）、DND 多窗口增删 UI、策略迁移提示弹窗、诊断页预算/顺延展示。
 > 原始提案基于 2026-12-28 本机真实配置与 v2.10 代码结构。  
 > 目标：在保留「健康提醒有效触达」的前提下，显著减少打断次数与强弹窗频率，让提醒在合适的时机成批出现，而不是每 7 分钟打断一次。
 

@@ -148,7 +148,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **427 个用例 / 38 个测试套件全部通过**：
+当前 **445 个用例 / 39 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -190,6 +190,7 @@ swift build --disable-sandbox
 | ThemeSwitch | 外观切换 / 主题重绘 / 设置面板隔离 | 6 |
 | MergeReminder | 融合多提醒：合并窗口 / 上限 / 节流顺延 / 聚合升级 / 逐项终结 | 17 |
 | FocusPolicy | 专注优先 v3.0：DND 窗口 / 预设 / 分级路由 / 注意力预算 / reducer 降级 / 专注会话与摘要 | 19 |
+| ReminderBatchCenter | 统一处理提醒 v3.1：12 项列表 / 状态与可编辑字段 / 批量选择与修改 / 统一确认 / 取消二次确认 / 保存失败保留草稿 / 保存反馈 | 18 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -212,6 +213,7 @@ SIPMOMENT_DEBUG_OPEN=onboarding /Applications/SipMoment.app/Contents/MacOS/SipMo
 SIPMOMENT_DEBUG_OPEN=fullscreen /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_OPEN=floatingcard /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_OPEN=donate      /Applications/SipMoment.app/Contents/MacOS/SipMoment
+SIPMOMENT_DEBUG_OPEN=batch       /Applications/SipMoment.app/Contents/MacOS/SipMoment   # v3.1 统一处理提醒强弹窗
 SIPMOMENT_DEBUG_TAB=0..5        # 配合 settings 选中指定 Tab（0 节奏/1 目标/2 提醒/3 健康提醒/4 数据/5 通用）
 SIPMOMENT_DEBUG_APPEARANCE=dark # 强制深色外观验证 Design Tokens（不改系统设置）
 SIPMOMENT_DEBUG_SKIP_ONBOARDING=1  # 跳过首次引导
@@ -293,6 +295,16 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 - **界面**：设置页健康提醒 Tab 新增「专注与免打扰（v3.0）」卡片：策略启用复选框、预设下拉、全屏日上限 / 冷却、通知日上限 / 间隔、默认专注时长、午间 DND 开关与模式下拉，全部带校验 key；主面板专注按钮支持限时专注，专注中显示「退出专注（剩 N 分）」。
 - **测试**：新增 `FocusPolicyTests`（19 个用例），覆盖 DND 窗口（普通 / 星期 / 跨午夜）与 `ScheduledDNDRule`、三预设、路由层级与 `allowsFullScreen`、全屏/通知预算、设置默认值 / 往返 / 旧 JSON 兼容 / 校验边界、reducer T0 / 角标 / 通知降级 / 冷却降级 / 日上限降级 / soft & hard DND、引擎 `focusEnd` 唤醒与 `badge-` 不排升级；同步修复测试用 `EngineFakeClock` 线程竞态（NSLock + 到点立即唤醒），全量 427 个测试通过。
 
+### 统一处理提醒强弹窗（v3.1）
+
+- **定位**：一个全屏强弹窗集中展示全部 12 类提醒项（顺序与设置页健康提醒一致），支持统一确认待处理提醒与统一修改设置；**全应用同一时间仅一个实例、完全由用户手动打开**（主面板「提醒倒计时」右上角蓝字「统一处理」，或调试入口 `SIPMOMENT_DEBUG_OPEN=batch`），不按事件逐个弹窗、不打扰事件流。
+- **每项展示与编辑**：图标 + 名称 + 状态（`待确认 N 条提醒` / `下次 HH:mm · 还有 N 分钟` / `今日没有更多检查点` / `未启用`；草稿启用性与基线不同时提示 `保存后启用` / `保存后停用`）+「已修改」标记；行内可编辑 启用复选框、间隔（15–240 分钟分档，非档位现有值自动补档）、投递方式（自动 / 静默 / 仅角标 / 通知 / 全屏强弹窗）、重要度（1–3 星）。修改只作用于草稿，不即时落库。
+- **批量选择与批量修改**：每行独立复选框 + 表头三态「全选」；批量条 4 个下拉（状态 / 间隔 / 投递方式 / 重要度，默认「保持」）+「应用到已选（N）」。无勾选时提示「请先勾选要批量修改的提醒项」，无批量内容时提示「请先选择要批量修改的内容」，有变化时内联蓝色反馈「已批量修改 N 项：…」，无变化时提示「已选项已是该配置，无需修改」；只改已选行，越界值忽略。
+- **统一确认 / 仅保存修改**：`prepareSubmission(confirmPending:)` 生成候选设置与待确认检查点（`notified` / `escalated`）。「仅保存修改」只在有改动时可用；「统一确认」在存在待处理提醒时标题显示「统一确认（N 条待处理）」，提交时先 `completeAll` 标记完成，再保存设置（若校验失败保留草稿并展示红色错误可重试）。投递方式改动同步旧字段：`fullScreen` → `strongPopup = true`，`silent/badge/notification` → `strongPopup = false`，`auto` 不动 `strongPopup`；护眼远眺 / 久坐起身同步旧 `eyeRestEnabled / eyeRestIntervalMinutes / standUpEnabled / standUpIntervalMinutes`。
+- **取消与反馈**：无改动取消直接关闭并 toast「已取消修改，提醒设置保持不变」；有未保存改动时切到二次确认态（橙色提示「有 K 项修改尚未保存，确定放弃吗？」+「继续编辑 / 放弃修改」），放弃后不落库。保存成功切到已保存态：绿色内联横幅「已保存 M 项修改：…（超过 3 项截断为 等 M 项）」/「已统一确认 N 条待处理提醒」，同时主面板 toast，2.2 秒后自动关闭；失败保留草稿可重试。
+- **实现**：领域层 `Domain/Reminder/ReminderBatchCenter.swift`（`ReminderBatchRow / ReminderBatchEdit / ReminderBatchSubmission / ReminderBatchCenter / ReminderBatchSession / TaskDisplayCatalog`），视图 `Features/Overlay/ReminderBatchView.swift`（`ReminderBatchOverlayView` + 私有行视图），窗口 `OverlayWindowController.presentReminderBatch / dismissReminderBatch`（`ReminderBatchWindow` 支持 Esc 关闭），容器 `AppContainer.presentReminderBatchCenter / applyReminderBatchSubmission`。设置页 `wellnessTaskOrder` / `symbol(for:)` 改为委托领域层 `TaskDisplayCatalog`，避免领域层依赖 UI。
+- **测试**：新增 `ReminderBatchCenterTests`（18 个用例），覆盖列表顺序与字段读取、状态文案、间隔补档、批量只影响已选 / 忽略无效值 / 空选择与空修改提示、`describe` 与星级、逐字段变更描述、回写同步 `strongPopup` 与旧字段并通过 `SettingsValidator.validate`、自动模式不回改 `strongPopup`、单选 / 全选 / 取消全选、单行编辑与重置、仅保存 vs 统一确认、取消流程（直接取消 / 二次确认 / 继续编辑 / 放弃）、保存失败保留草稿、成功反馈、保存消息拼接与截断；全量 445 个测试通过。
+
 ## 隐私
 
 - **零网络**：应用自身不发送任何网络请求
@@ -326,7 +338,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 38 个套件（427 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 39 个套件（445 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh

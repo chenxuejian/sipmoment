@@ -13,6 +13,10 @@ import AppKit
 final class ReminderCountdownSection: NSView {
 
     private let titleLabel = NSTextField(labelWithString: "提醒倒计时")
+    /// 右上角入口：打开「统一处理提醒」强弹窗（查看全部提醒项 / 批量修改 / 统一确认）。
+    private let batchButton = NSButton()
+    /// 由 PopoverView 注入：打开统一处理强弹窗。
+    var onOpenBatchCenter: (() -> Void)?
     private let stack = NSStackView()
     private var rows: [TaskID: CountdownRow] = [:]
     private var displayedOrder: [TaskID] = []
@@ -34,12 +38,28 @@ final class ReminderCountdownSection: NSView {
         stack.spacing = SipTheme.Space.s1
         stack.translatesAutoresizingMaskIntoConstraints = false
 
+        batchButton.title = "统一处理"
+        batchButton.bezelStyle = .inline
+        batchButton.isBordered = false
+        batchButton.contentTintColor = SipTheme.Color.brand
+        batchButton.font = SipTheme.Font.caption
+        batchButton.target = self
+        batchButton.action = #selector(batchButtonTapped)
+        batchButton.setAccessibilityLabel("统一处理提醒")
+        batchButton.translatesAutoresizingMaskIntoConstraints = false
+        batchButton.setContentHuggingPriority(.required, for: .horizontal)
+        batchButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+
         addSubview(titleLabel)
+        addSubview(batchButton)
         addSubview(stack)
         NSLayoutConstraint.activate([
             titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: SipTheme.Space.card),
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SipTheme.Space.card),
-            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SipTheme.Space.card),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: batchButton.leadingAnchor, constant: -8),
+
+            batchButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            batchButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SipTheme.Space.card),
 
             stack.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: SipTheme.Space.s2),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SipTheme.Space.card),
@@ -63,6 +83,7 @@ final class ReminderCountdownSection: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
             layer?.borderColor = SipTheme.Color.separatorStrong.cgColor
+            batchButton.contentTintColor = SipTheme.Color.brand
         }
     }
 
@@ -79,6 +100,10 @@ final class ReminderCountdownSection: NSView {
         for item in items {
             rows[item.taskID]?.update(seconds: item.secondsRemaining)
         }
+    }
+
+    @objc private func batchButtonTapped() {
+        onOpenBatchCenter?()
     }
 
     private func rebuildRows(items: [ReminderCountdown],

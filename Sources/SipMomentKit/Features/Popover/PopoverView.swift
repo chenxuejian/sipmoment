@@ -69,6 +69,9 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
     init(model: AppModel) {
         self.model = model
         super.init(nibName: nil, bundle: nil)
+        countdownSection.onOpenBatchCenter = { [weak self] in
+            self?.model.openReminderBatchCenter()
+        }
     }
 
     required init?(coder: NSCoder) {

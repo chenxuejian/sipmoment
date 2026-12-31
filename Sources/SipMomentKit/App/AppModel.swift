@@ -660,6 +660,11 @@ final class AppModel: ObservableObject {
         validationErrors = [:]
     }
 
+    /// 打开「统一处理提醒」强弹窗：集中查看全部提醒项、批量选择 / 修改、统一确认。
+    func openReminderBatchCenter() {
+        container?.presentReminderBatchCenter()
+    }
+
     // MARK: - 通知权限
 
     func requestNotificationAuthorization() {

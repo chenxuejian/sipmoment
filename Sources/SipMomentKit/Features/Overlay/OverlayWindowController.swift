@@ -37,6 +37,10 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
     private var currentFullScreenRequest: FullScreenRequest?
     private var screenObserver: NSObjectProtocol?
 
+    // v3.1：统一处理提醒（强弹窗）
+    private var reminderBatchWindow: ReminderBatchWindow?
+    private var reminderBatchView: ReminderBatchOverlayView?
+
     private let log = AppLog(category: "overlay")
 
     override init() {
@@ -248,6 +252,66 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
         currentFullScreenRequest = nil
     }
 
+    // MARK: - 统一处理提醒（强弹窗，v3.1）
+
+    /// 是否正展示「统一处理提醒」强弹窗。
+    var hasReminderBatchWindow: Bool { reminderBatchWindow != nil }
+
+    /// 展示「统一处理提醒」强弹窗（主屏全屏遮罩 + 中央卡片），返回窗口 ID。
+    ///
+    /// - 同一时间只保留一个；重复调用先关闭旧的。
+    /// - 保存 / 统一确认由 `onSubmit` 同步处理并返回反馈；点取消或保存成功自动关闭后回调 `onClose`。
+    @discardableResult
+    func presentReminderBatch(session: ReminderBatchSession,
+                              onSubmit: @escaping (ReminderBatchSubmission) -> ReminderBatchOutcome,
+                              onClose: @escaping (_ cancelled: Bool) -> Void) -> WindowID {
+        dismissReminderBatch()
+
+        let view = ReminderBatchOverlayView(session: session, onSubmit: onSubmit) { [weak self] cancelled in
+            // 视图层已保证只回调一次；这里再兜底关闭窗口并转发
+            self?.dismissReminderBatch()
+            onClose(cancelled)
+        }
+        reminderBatchView = view
+
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let frame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let window = ReminderBatchWindow(contentRect: frame,
+                                         styleMask: [.borderless],
+                                         backing: .buffered,
+                                         defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.level = .screenSaver
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        window.hasShadow = false
+        window.isReleasedWhenClosed = false
+        window.setFrame(frame, display: true)
+        view.frame = NSRect(origin: .zero, size: frame.size)
+        window.contentView = view
+        window.onEscape = { [weak view] in view?.handleEscape() }
+
+        reminderBatchWindow = window
+        activateApp()
+        window.makeKeyAndOrderFront(nil)
+        log.event("reminderBatchPresented", checkpointID: "batch")
+        return "batch-window"
+    }
+
+    /// 关闭「统一处理提醒」强弹窗（幂等）。
+    func dismissReminderBatch() {
+        guard let window = reminderBatchWindow else { return }
+        reminderBatchWindow = nil
+        reminderBatchView = nil
+        window.onEscape = nil
+        window.orderOut(nil)
+        window.close()
+        if fullScreenWindows.isEmpty {
+            NSApp.hide(nil)
+        }
+        log.event("reminderBatchDismissed", checkpointID: "batch")
+    }
+
     private func handleScreenChange() {
         guard let request = currentFullScreenRequest else { return }
         let viewModel = fullScreenViewModels[request.windowID]
@@ -277,6 +341,27 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
         } else {
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+}
+
+/// 统一处理提醒窗口：可成为 key（下拉 / 勾选可交互）；Esc 走取消流程。
+final class ReminderBatchWindow: NSWindow {
+    var onEscape: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // Esc：关闭 / 取消（有未保存修改时先进二次确认）
+        if event.keyCode == 53 {
+            onEscape?()
+            return
+        }
+        super.keyDown(with: event)
     }
 }
 
