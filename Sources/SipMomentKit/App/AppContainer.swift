@@ -269,6 +269,42 @@ final class AppContainer {
                         snoozeMinutes: 10,
                         quickAddMlOptions: ReminderConstants.quickAddAmounts
                     ))
+                case "merged":
+                    // v2.12.1 演示：3 项聚合强弹窗（饮水 + 护眼 + 起身活动）
+                    self.overlayController.presentFullScreen(FullScreenRequest(
+                        windowID: "debug-merged",
+                        checkpointID: "debug-merged-cp",
+                        taskID: TaskIDs.water,
+                        headline: "该休息了",
+                        detail: "已连续工作一段时间，起身舒展一下",
+                        countdownSeconds: 8,
+                        unlockableAt: Date().addingTimeInterval(8),
+                        confirmAmountMl: ReminderConstants.quickAddAmounts[0],
+                        snoozeMinutes: 10,
+                        mergedItems: [
+                            MergedReminderItem(
+                                checkpointID: "debug-merged-water",
+                                taskID: TaskIDs.water,
+                                allowsStrongPopup: true,
+                                shouldLogWater: true,
+                                confirmButtonTitle: "已喝水"
+                            ),
+                            MergedReminderItem(
+                                checkpointID: "debug-merged-eye",
+                                taskID: TaskIDs.eyeRest,
+                                allowsStrongPopup: true,
+                                shouldLogWater: false,
+                                confirmButtonTitle: "已完成，继续工作"
+                            ),
+                            MergedReminderItem(
+                                checkpointID: "debug-merged-stand",
+                                taskID: TaskIDs.standUp,
+                                allowsStrongPopup: true,
+                                shouldLogWater: false,
+                                confirmButtonTitle: "已完成，继续工作"
+                            )
+                        ]
+                    ))
                 case "floatingcard":
                     let delivery = Delivery(
                         id: "debug-delivery",

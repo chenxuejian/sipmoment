@@ -75,6 +75,10 @@ enum SipTheme {
         static let overlayCountdownTrack = dynamicAlpha(light: (0x000000, 0.08), dark: (0xFFFFFF, 0.14))
         /// 强弹窗内容分隔线。
         static let overlayDivider = dynamicAlpha(light: (0x000000, 0.09), dark: (0xFFFFFF, 0.12))
+        /// v2.12.1 聚合列表行底色（苹果原生 inset 列表风：浅色近灰白、深色微亮于卡片底）。
+        static let overlayListRowFill = dynamic(light: 0xF5F5F7, dark: 0x26262A)
+        /// v2.12.1 聚合列表行描边（与卡片描边同族，弱一层）。
+        static let overlayListRowStroke = dynamicAlpha(light: (0x000000, 0.05), dark: (0xFFFFFF, 0.08))
 
         // MARK: 线条与描边
 
@@ -196,6 +200,8 @@ enum SipTheme {
         static var overlayDisplay: NSFont { digits(96, weight: .semibold) }
         /// 52 / bold：全屏遮罩主标题。
         static var overlayTitle: NSFont { font(52, weight: .bold) }
+        /// 44 / bold：全屏遮罩主标题（聚合列表模式专用，信息密度高时收紧一级）。
+        static var overlayTitleLarge: NSFont { font(44, weight: .bold) }
         /// 22 / regular：全屏遮罩说明文字。
         static var overlayDetail: NSFont { font(22, weight: .regular) }
         /// 19 / medium：全屏遮罩解锁提示。
@@ -247,6 +253,11 @@ enum SipTheme {
         /// 强弹窗中央卡片内边距与区块间距。
         static let overlayCardPadding: CGFloat = 44
         static let overlaySectionGap: CGFloat = 32
+        /// v2.12.1 聚合列表：行内边距 / 行间距 / 摘要与列表间距。
+        static let overlayListRowPaddingV: CGFloat = 10
+        static let overlayListRowPaddingH: CGFloat = 14
+        static let overlayListRowGap: CGFloat = 8
+        static let overlayListTopGap: CGFloat = 12
         /// 页面内边距。
         static let page: CGFloat = 16
         /// 卡片内边距。
@@ -261,6 +272,8 @@ enum SipTheme {
         static let lg: CGFloat = 14
         static let xl: CGFloat = 18
         static let overlayCard: CGFloat = 28
+        /// v2.12.1 聚合列表行圆角（与卡片 28 圆角保持比例）。
+        static let overlayListRow: CGFloat = 12
         static let pill: CGFloat = 999
     }
 

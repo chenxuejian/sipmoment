@@ -38,9 +38,11 @@ final class FullScreenBreakView: NSView {
     private let badgeView = NSView()
     private let badgeIcon = NSImageView()
     private let badgeLabel = NSTextField(labelWithString: "")
+    private let summaryPill = NSView()
     private let summaryLabel = NSTextField(labelWithString: "")
     private let mergedListView = NSView()
     private let mergedStack = NSStackView()
+    private var mergedRowViews: [NSView] = []
     private let dividerView = NSView()
     private let countdownProgress = OverlayProgressBar()
     private let headlineLabel = NSTextField(wrappingLabelWithString: "")
@@ -84,6 +86,25 @@ final class FullScreenBreakView: NSView {
                 self?.refreshUI()
             }
             refreshUI()
+            playEntranceAnimation()
+        }
+    }
+
+    /// 入场动效：卡片轻微上浮 + 淡入（苹果原生弹窗的「出现感」）。
+    /// 系统开启「减少动效」时直接落位，不做动画。
+    private func playEntranceAnimation() {
+        let duration = SipTheme.Motion.duration(0.35)
+        guard duration > 0 else { return }
+        let targetFrame = cardView.frame
+        var startFrame = targetFrame
+        startFrame.origin.y -= 16
+        cardView.frame = startFrame
+        cardView.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            cardView.animator().frame = targetFrame
+            cardView.animator().alphaValue = 1
         }
     }
 
@@ -99,9 +120,9 @@ final class FullScreenBreakView: NSView {
 
         let request = viewModel.request
 
-        // 标题
+        // 标题（44pt：聚合模式信息量大，52pt 会挤占列表呼吸空间；仍属大字号阶梯）
         headlineLabel.stringValue = request.headline
-        headlineLabel.font = SipTheme.Font.overlayTitle
+        headlineLabel.font = SipTheme.Font.overlayTitleLarge
         headlineLabel.textColor = SipTheme.Color.textOnOverlay
         headlineLabel.alignment = .center
         headlineLabel.maximumNumberOfLines = 0
@@ -116,20 +137,36 @@ final class FullScreenBreakView: NSView {
         detailLabel.lineBreakMode = .byWordWrapping
         detailLabel.isHidden = request.detail.isEmpty
 
-        // v2.12 聚合列表：顶部摘要「N 项待办」+ 逐项列表（合并组 >1 项时显示）
+        // v2.12.1 聚合列表：摘要做成品牌色胶囊 chip（苹果原生 pill 风格），
+        // 列表改为圆角卡片行（inset 列表风）。仅在合并模式显示。
         if let summary = request.mergedSummaryText {
             summaryLabel.stringValue = summary
-            summaryLabel.font = SipTheme.Font.overlayHint
+            summaryLabel.font = SipTheme.Font.overlayBadge
             summaryLabel.textColor = SipTheme.Color.overlayBadgeTint
             summaryLabel.alignment = .center
             summaryLabel.translatesAutoresizingMaskIntoConstraints = false
+            summaryPill.wantsLayer = true
+            summaryPill.layer?.cornerRadius = SipTheme.Radius.pill
+            summaryPill.translatesAutoresizingMaskIntoConstraints = false
+            summaryPill.addSubview(summaryLabel)
+            NSLayoutConstraint.activate([
+                summaryLabel.topAnchor.constraint(equalTo: summaryPill.topAnchor, constant: 5),
+                summaryLabel.bottomAnchor.constraint(equalTo: summaryPill.bottomAnchor, constant: -5),
+                summaryLabel.leadingAnchor.constraint(equalTo: summaryPill.leadingAnchor, constant: 14),
+                summaryLabel.trailingAnchor.constraint(equalTo: summaryPill.trailingAnchor, constant: -14)
+            ])
         } else {
-            summaryLabel.isHidden = true
+            summaryPill.isHidden = true
         }
 
         mergedStack.orientation = .vertical
-        mergedStack.alignment = .leading
-        mergedStack.spacing = SipTheme.Space.s2
+        // 修复遮挡根因：行必须填满容器宽度。旧实现 alignment=.leading + 行内 label
+        // 无宽度约束 → NSTextField 固有宽度（单行不 truncation 的完整文案）超过
+        // mergedStack 的 ≤520 约束 → 行被压缩、文字被 byTruncatingTail 截断
+        // （截图「继续工{作}」右侧被切）。现在行 leading/trailing 锚定容器，
+        // label 用 lessThanOrEqual + contentHugging 让行宽 = 容器宽，文字完整可见。
+        mergedStack.alignment = .width
+        mergedStack.spacing = SipTheme.Space.overlayListRowGap
         mergedStack.translatesAutoresizingMaskIntoConstraints = false
         if request.isMerged {
             for item in request.mergedItems {
@@ -146,17 +183,34 @@ final class FullScreenBreakView: NSView {
                 label.font = SipTheme.Font.overlayDetail
                 label.textColor = SipTheme.Color.textOnOverlay
                 label.lineBreakMode = .byTruncatingTail
+                label.translatesAutoresizingMaskIntoConstraints = false
+                label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
                 let row = NSStackView(views: [icon, label])
                 row.orientation = .horizontal
                 row.alignment = .centerY
                 row.spacing = SipTheme.Space.s3
+                row.wantsLayer = true
+                row.layer?.cornerRadius = SipTheme.Radius.overlayListRow
                 row.translatesAutoresizingMaskIntoConstraints = false
                 mergedStack.addArrangedSubview(row)
+                mergedRowViews.append(row)
+
+                NSLayoutConstraint.activate([
+                    // 行填满容器 → 行内 label 拥有确定宽度，不再被压缩截断
+                    row.leadingAnchor.constraint(equalTo: mergedStack.leadingAnchor),
+                    row.trailingAnchor.constraint(equalTo: mergedStack.trailingAnchor),
+                    // 垂直内边距由 label 承担（row 高 = label 高 + 上下 padding），icon 垂直居中
+                    row.topAnchor.constraint(equalTo: label.topAnchor, constant: -SipTheme.Space.overlayListRowPaddingV),
+                    row.bottomAnchor.constraint(equalTo: label.bottomAnchor, constant: SipTheme.Space.overlayListRowPaddingV),
+                    icon.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: SipTheme.Space.overlayListRowPaddingH),
+                    label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: SipTheme.Space.s3),
+                    label.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -SipTheme.Space.overlayListRowPaddingH),
+                    icon.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+                ])
             }
         }
-        mergedListView.wantsLayer = true
-        mergedListView.layer?.cornerRadius = SipTheme.Radius.md
         mergedListView.translatesAutoresizingMaskIntoConstraints = false
         mergedListView.addSubview(mergedStack)
         mergedListView.isHidden = !request.isMerged
@@ -286,11 +340,22 @@ final class FullScreenBreakView: NSView {
 
         // 中央卡片内容层级：徽章 → 标题 → 说明 → 聚合摘要/列表 → 分隔线 → 倒计时 → 进度条 → 提示 → 按钮 → 长按
         // 聚合摘要与列表仅在合并模式显示；非合并模式隐藏（NSStackView 会跳过 hidden 子视图的间距）。
+        //
+        // 视图树挂载必须先于 cardStack 构造：NSStackView(views:) 初始化时会立即
+        // activate 内部约束（arrangedSubview 与 stack 的 alignment/spacing 等），
+        // 若 cardStack 尚未入树，这些约束会因「无共同祖先」抛 NSGenericException。
+        cardView.wantsLayer = true
+        cardView.layer?.cornerRadius = SipTheme.Radius.overlayCard
+        cardView.layer?.borderWidth = 1
+        cardView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(cardView)
+        addSubview(exitButton)
+
         let cardStack = NSStackView(views: [
             badgeView,
             headlineLabel,
             detailLabel,
-            summaryLabel,
+            summaryPill,
             mergedListView,
             dividerView,
             countdownLabel,
@@ -305,7 +370,7 @@ final class FullScreenBreakView: NSView {
         cardStack.setCustomSpacing(SipTheme.Space.s5, after: badgeView)
         cardStack.setCustomSpacing(SipTheme.Space.s3, after: headlineLabel)
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: detailLabel)
-        cardStack.setCustomSpacing(SipTheme.Space.s3, after: summaryLabel)
+        cardStack.setCustomSpacing(SipTheme.Space.overlayListTopGap, after: summaryPill)
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: mergedListView)
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: dividerView)
         cardStack.setCustomSpacing(SipTheme.Space.s4, after: countdownLabel)
@@ -313,21 +378,16 @@ final class FullScreenBreakView: NSView {
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: unlockHintLabel)
         cardStack.setCustomSpacing(SipTheme.Space.s5, after: buttonArea)
         cardStack.translatesAutoresizingMaskIntoConstraints = false
-
-        cardView.wantsLayer = true
-        cardView.layer?.cornerRadius = SipTheme.Radius.overlayCard
-        cardView.layer?.borderWidth = 1
-        cardView.translatesAutoresizingMaskIntoConstraints = false
         cardView.addSubview(cardStack)
 
-        addSubview(cardView)
-        addSubview(exitButton)
-
-        NSLayoutConstraint.activate([
-            // 中央卡片：居中，宽度自适应但受屏幕与上限约束
+        var overlayConstraints: [NSLayoutConstraint] = [
+            // 中央卡片：居中，宽度自适应但受屏幕与上限约束。
+            // 420（原 760）：苹果原生弹窗的克制宽度——内容少时收窄留白，
+            // 内容多时由 lessThanOrEqual 自然撑开到上限，不再横向摊得过宽。
+            // 420 = 内容区 332（420 − 44×2 内边距），恰好容纳三档按钮行（3×100 + 2×16）。
             cardView.centerXAnchor.constraint(equalTo: centerXAnchor),
             cardView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            cardView.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
+            cardView.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
             cardView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 40),
             cardView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -40),
             cardView.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 72),
@@ -347,40 +407,52 @@ final class FullScreenBreakView: NSView {
             badgeIcon.widthAnchor.constraint(equalToConstant: 18),
             badgeIcon.heightAnchor.constraint(equalToConstant: 18),
 
-            // 聚合列表容器（仅合并模式显示）
-            mergedListView.topAnchor.constraint(equalTo: mergedStack.topAnchor, constant: SipTheme.Space.s2),
-            mergedListView.bottomAnchor.constraint(equalTo: mergedStack.bottomAnchor, constant: SipTheme.Space.s2),
-            mergedListView.leadingAnchor.constraint(equalTo: mergedStack.leadingAnchor, constant: SipTheme.Space.s4),
-            mergedListView.trailingAnchor.constraint(equalTo: mergedStack.trailingAnchor, constant: -SipTheme.Space.s4),
-            mergedStack.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+            // 聚合摘要胶囊（仅合并模式显示）
+            summaryPill.leadingAnchor.constraint(greaterThanOrEqualTo: cardStack.leadingAnchor),
+            summaryPill.trailingAnchor.constraint(lessThanOrEqualTo: cardStack.trailingAnchor),
+
+            // 聚合列表：mergedStack 宽度锚定卡片内容区（cardStack 已 addSubview，
+            // 有共同祖先；mergedListView 此刻尚未入树，不能参与约束）。
+            // 行宽由此确定（修复遮挡的关键：行不再依赖自身固有宽度）。
+            mergedStack.widthAnchor.constraint(equalTo: cardStack.widthAnchor),
 
             // 分隔线
-            dividerView.widthAnchor.constraint(equalToConstant: 360),
+            dividerView.widthAnchor.constraint(equalToConstant: 280),
             dividerView.heightAnchor.constraint(equalToConstant: 1),
 
             // 进度条
-            countdownProgress.widthAnchor.constraint(equalToConstant: 360),
+            countdownProgress.widthAnchor.constraint(equalToConstant: 280),
             countdownProgress.heightAnchor.constraint(equalToConstant: 8),
 
             // 文本宽度限制
             headlineLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 620),
             detailLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 580),
 
-            // 按钮尺寸
-            confirmButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
+            // 按钮尺寸：主操作（确认/稍后）≤280 上限居中；三档按钮行填满内容区
+            // 由 fillEqually 均分（332 → 每档约 100），不再用 488 固定宽撑破卡片。
+            confirmButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
+            confirmButton.widthAnchor.constraint(lessThanOrEqualToConstant: 280),
             confirmButton.heightAnchor.constraint(equalToConstant: 56),
-            quickAddRow.widthAnchor.constraint(equalToConstant: 488),
-            snoozeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 190),
+            snoozeButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
+            snoozeButton.widthAnchor.constraint(lessThanOrEqualToConstant: 280),
             snoozeButton.heightAnchor.constraint(equalToConstant: 56),
 
             // 长按控件尺寸（longPressControl 仍始终存在，隐不隐藏由 isHidden 控制）
-            longPressControl.widthAnchor.constraint(equalToConstant: 360),
+            longPressControl.widthAnchor.constraint(equalTo: cardStack.widthAnchor),
             longPressControl.heightAnchor.constraint(equalToConstant: 60),
 
             // 右上角退出按钮
             exitButton.topAnchor.constraint(equalTo: topAnchor, constant: 24),
             exitButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24)
-        ])
+        ]
+
+        // 三档按钮行宽度约束仅在三档模式下激活：非 water 模式（isQuickAddMode=false）
+        // 时 quickAddRow 从未加入任何 stack，是孤儿视图，双视图约束会因无共同祖先抛
+        // NSGenericException（测试崩溃根因）。
+        if isQuickAddMode {
+            overlayConstraints.append(quickAddRow.widthAnchor.constraint(equalTo: cardStack.widthAnchor))
+        }
+        NSLayoutConstraint.activate(overlayConstraints)
 
         // 所有子视图 wantsLayer 已就绪，统一应用深浅色与卡片/徽章/分隔线配色
         applyOverlayBackground()
@@ -424,7 +496,7 @@ final class FullScreenBreakView: NSView {
             }
             layer?.backgroundColor = color.cgColor
 
-            // 中央卡片、徽章与分隔线同步深浅色
+            // 中央卡片、徽章、聚合列表行与分隔线同步深浅色
             cardView.layer?.backgroundColor = SipTheme.Color.overlayCardFill.cgColor
             cardView.layer?.borderColor = SipTheme.Color.overlayCardStroke.cgColor
             if let layer = cardView.layer {
@@ -433,6 +505,13 @@ final class FullScreenBreakView: NSView {
             badgeView.layer?.backgroundColor = SipTheme.Color.overlayBadgeFill.cgColor
             badgeIcon.contentTintColor = SipTheme.Color.overlayBadgeTint
             badgeLabel.textColor = SipTheme.Color.overlayBadgeTint
+            summaryPill.layer?.backgroundColor = SipTheme.Color.overlayBadgeFill.cgColor
+            summaryLabel.textColor = SipTheme.Color.overlayBadgeTint
+            for row in mergedRowViews {
+                row.layer?.backgroundColor = SipTheme.Color.overlayListRowFill.cgColor
+                row.layer?.borderColor = SipTheme.Color.overlayListRowStroke.cgColor
+                row.layer?.borderWidth = 1
+            }
             dividerView.layer?.backgroundColor = SipTheme.Color.overlayDivider.cgColor
         }
     }
