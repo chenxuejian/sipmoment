@@ -575,6 +575,7 @@ final class SettingsView: NSViewController {
             }
         case .strongPopupsEnabled:
             draft.reminder.strongPopupsEnabled = isOn
+            markFocusPresetCustom()
         case .suppressDuringMeetings:
             draft.reminder.suppressDuringMeetings = isOn
         case .suppressDuringFocus:
@@ -591,9 +592,10 @@ final class SettingsView: NSViewController {
                 config.strongPopup = isOn
                 draft.reminder.taskConfigs[taskID] = config
             }
+            markFocusPresetCustom()
         case .focusPolicyEnabled:
             draft.reminder.focusPolicy.enabled = isOn
-            draft.reminder.focusPolicy.preset = .custom
+            markFocusPresetCustom()
         case .lunchDNDEnabled:
             if isOn {
                 if !draft.reminder.focusPolicy.dndWindows.contains(where: { $0.id == DNDWindow.lunchPresetID }) {
@@ -602,7 +604,7 @@ final class SettingsView: NSViewController {
             } else {
                 draft.reminder.focusPolicy.dndWindows.removeAll { $0.id == DNDWindow.lunchPresetID }
             }
-            draft.reminder.focusPolicy.preset = .custom
+            markFocusPresetCustom()
         }
 
         refreshWellnessStrongStatus()
@@ -712,35 +714,42 @@ final class SettingsView: NSViewController {
         case .focusFullScreenDailyCap:
             if let v = Int(value) {
                 draft.reminder.focusPolicy.fullScreenDailyCap = v
-                draft.reminder.focusPolicy.preset = .custom
+                markFocusPresetCustom()
             }
         case .focusFullScreenCooldown:
             if let v = Int(value) {
                 draft.reminder.focusPolicy.fullScreenCooldownMinutes = v
-                draft.reminder.focusPolicy.preset = .custom
+                markFocusPresetCustom()
             }
         case .focusNotificationDailyCap:
             if let v = Int(value) {
                 draft.reminder.focusPolicy.notificationDailyCap = v
-                draft.reminder.focusPolicy.preset = .custom
+                markFocusPresetCustom()
             }
         case .focusNotificationMinGap:
             if let v = Int(value) {
                 draft.reminder.focusPolicy.notificationMinGapMinutes = v
-                draft.reminder.focusPolicy.preset = .custom
+                markFocusPresetCustom()
             }
         case .focusSessionMinutes:
             if let v = Int(value) {
                 draft.reminder.focusPolicy.focusSessionMinutes = v
-                draft.reminder.focusPolicy.preset = .custom
+                markFocusPresetCustom()
             }
         case .lunchDNDMode:
             if let mode = DNDMode(rawValue: value),
                let index = draft.reminder.focusPolicy.dndWindows.firstIndex(where: { $0.id == DNDWindow.lunchPresetID }) {
                 draft.reminder.focusPolicy.dndWindows[index].mode = mode
-                draft.reminder.focusPolicy.preset = .custom
+                markFocusPresetCustom()
             }
         }
+    }
+
+    /// 手动改动与专注策略相关的选项后，把「策略预设」下拉同步回「自定义」，
+    /// 避免下拉仍显示某个预设而实际配置已偏离（draft 与 UI 不一致）。
+    private func markFocusPresetCustom() {
+        draft.reminder.focusPolicy.preset = .custom
+        selectChoice(.focusPreset, value: FocusPreset.custom.rawValue)
     }
 
     // MARK: - 底部按钮
