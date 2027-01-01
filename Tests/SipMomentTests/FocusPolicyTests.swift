@@ -48,7 +48,7 @@ enum FocusPolicyTests {
                                     strictEscalationsToday: Int = 0,
                                     budget: AttentionBudget = AttentionBudget(),
                                     lastStrongPopupAtByTask: [TaskID: Date] = [:],
-                                    lastMergedPopupAt: Date? = nil,
+                                    lastFullScreenPopupAt: Date? = nil,
                                     rules: [any QuietRule]? = nil) -> ReduceContext {
         let quiet = QuietContext(now: now,
                                  schedule: settings.schedule,
@@ -72,7 +72,7 @@ enum FocusPolicyTests {
             copyProvider: nil,
             lastStrongPopupAt: budget.lastFullScreenAt,
             lastStrongPopupAtByTask: lastStrongPopupAtByTask,
-            lastMergedPopupAt: lastMergedPopupAt,
+            lastFullScreenPopupAt: lastFullScreenPopupAt,
             attentionBudget: budget
         )
     }

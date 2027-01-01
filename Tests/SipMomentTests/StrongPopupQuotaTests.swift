@@ -28,7 +28,7 @@ enum StrongPopupQuotaTests {
                                     strictEscalationsToday: Int = 0,
                                     lastStrongPopupAt: Date? = nil,
                                     lastStrongPopupAtByTask: [TaskID: Date] = [:],
-                                    lastMergedPopupAt: Date? = nil,
+                                    lastFullScreenPopupAt: Date? = nil,
                                     devPreview: Bool = false) -> ReduceContext {
         let quiet = QuietContext(now: now,
                                  schedule: settings.schedule,
@@ -53,7 +53,7 @@ enum StrongPopupQuotaTests {
             copyProvider: nil,
             lastStrongPopupAt: lastStrongPopupAt,
             lastStrongPopupAtByTask: lastStrongPopupAtByTask,
-            lastMergedPopupAt: lastMergedPopupAt,
+            lastFullScreenPopupAt: lastFullScreenPopupAt,
             devPreview: devPreview
         )
     }
@@ -230,7 +230,7 @@ enum StrongPopupQuotaTests {
                 let ctx = makeContext(now: now, settings: settings, checkpoints: [water],
                                       policies: [TaskIDs.water: strongPolicy()],
                                       strictEscalationsToday: 0,
-                                      lastMergedPopupAt: now.addingTimeInterval(-120),
+                                      lastFullScreenPopupAt: now.addingTimeInterval(-120),
                                       devPreview: true)
                 let states: [String: ReminderState] = [
                     water.id: .notified(deliveryID: "d1", notifiedAt: water.at, snoozeCount: 0)

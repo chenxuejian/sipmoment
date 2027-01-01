@@ -523,10 +523,10 @@ public enum SettingsField: String, Hashable, Sendable, CaseIterable {
         case .strictDailyCap: return "严格模式日上限"
         case .eyeRestInterval: return "护眼间隔"
         case .standUpInterval: return "起身间隔"
-        case .strongPopupMinInterval: return "强弹窗最小间隔"
+        case .strongPopupMinInterval: return "同任务弹窗间隔"
         case .mergeWindowMinutes: return "合并时间窗口"
         case .mergeMaxItems: return "单次最多合并"
-        case .mergeMinIntervalMinutes: return "合并最小间隔"
+        case .mergeMinIntervalMinutes: return "全局弹窗间隔"
         case .taskInterval: return "提醒间隔"
         case .taskImportance: return "提醒重要度"
         case .focusFullScreenDailyCap: return "全屏每日上限"
@@ -602,7 +602,7 @@ public enum SettingsValidator {
             errors[.mergeMaxItems] = "单次最多合并必须在 1–10 之间"
         }
         if !(10...120).contains(reminder.mergeMinIntervalMinutes) {
-            errors[.mergeMinIntervalMinutes] = "合并最小间隔必须在 10–120 分钟之间"
+            errors[.mergeMinIntervalMinutes] = "全局弹窗间隔必须在 10–120 分钟之间"
         }
         if let offending = reminder.taskConfigs.first(where: { !(5...240).contains($0.value.intervalMinutes) }) {
             errors[.taskInterval] = "提醒间隔必须在 5–240 分钟之间（\(offending.key)）"

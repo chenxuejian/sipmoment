@@ -36,7 +36,7 @@ final class ReminderCoordinator {
     /// 每个任务最近一次全屏强弹窗时间（同任务最小间隔与公平轮转的依据）
     private(set) var lastStrongPopupAtByTask: [TaskID: Date] = [:]
     /// v2.12：最近一次合并展示（聚合全屏）时间，用于合并提醒最小间隔
-    private(set) var lastMergedPopupAt: Date?
+    private(set) var lastFullScreenPopupAt: Date?
     /// v3.0：今日已发生的全屏强弹窗次数（按弹窗计，聚合组只计 1 次）
     private(set) var fullScreenPopupsToday: Int = 0
     /// v3.0：今日已投递的系统通知次数（角标降级不计数）
@@ -180,7 +180,7 @@ final class ReminderCoordinator {
             copyProvider: copyProvider,
             lastStrongPopupAt: lastStrongPopupAt,
             lastStrongPopupAtByTask: lastStrongPopupAtByTask,
-            lastMergedPopupAt: lastMergedPopupAt,
+            lastFullScreenPopupAt: lastFullScreenPopupAt,
             attentionBudget: budget,
             devPreview: devPreview
         )
@@ -253,10 +253,9 @@ final class ReminderCoordinator {
     }
 
     func presentFullScreen(_ request: FullScreenRequest) async {
-        // 合并展示：记录本次聚合弹窗时刻，供合并最小间隔顺延（v2.12 融合提醒）
-        if request.isMerged {
-            lastMergedPopupAt = clock.now
-        }
+        // v3.3 全局弹窗档期：无论单项还是合并弹窗，都记录本次全屏弹窗时刻，
+        // 任意两次全屏强弹窗之间至少间隔 fullScreenPopupSpacingSeconds（默认 30 分钟）。
+        lastFullScreenPopupAt = clock.now
         if let channel = channels.compactMap({ $0 as? FullScreenBreakChannel }).first {
             channel.presentFullScreen(request)
         }
@@ -377,7 +376,7 @@ final class ReminderCoordinator {
         interruptionReason = nil
         lastStrongPopupAt = nil
         lastStrongPopupAtByTask = [:]
-        lastMergedPopupAt = nil
+        lastFullScreenPopupAt = nil
         fullScreenPopupsToday = 0
         notificationsToday = 0
         lastNotificationAt = nil

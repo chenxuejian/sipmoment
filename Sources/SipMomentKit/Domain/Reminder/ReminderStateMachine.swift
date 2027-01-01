@@ -47,7 +47,7 @@ public struct ReduceContext {
     /// 每个任务最近一次全屏强弹窗时间：最小间隔按任务独立计算，避免喝水提醒长期独占
     public var lastStrongPopupAtByTask: [TaskID: Date]
     /// v2.12：最近一次合并展示（聚合全屏）时间，用于合并提醒最小间隔
-    public var lastMergedPopupAt: Date?
+    public var lastFullScreenPopupAt: Date?
     /// v3.0：当日已消耗的注意力预算（专注策略开启时用于全局全屏冷却 / 日上限 / 通知降级）
     public var attentionBudget: AttentionBudget
     /// 开发 / 测试预览：强弹窗不计入每日配额（不受 `strictDailyCap` 拦截），
@@ -69,7 +69,7 @@ public struct ReduceContext {
                 copyProvider: ((Checkpoint, TaskContext) -> NotificationCopy)?,
                 lastStrongPopupAt: Date? = nil,
                 lastStrongPopupAtByTask: [TaskID: Date] = [:],
-                lastMergedPopupAt: Date? = nil,
+                lastFullScreenPopupAt: Date? = nil,
                 attentionBudget: AttentionBudget = AttentionBudget(),
                 devPreview: Bool = false) {
         self.now = now
@@ -87,7 +87,7 @@ public struct ReduceContext {
         self.copyProvider = copyProvider
         self.lastStrongPopupAt = lastStrongPopupAt
         self.lastStrongPopupAtByTask = lastStrongPopupAtByTask
-        self.lastMergedPopupAt = lastMergedPopupAt
+        self.lastFullScreenPopupAt = lastFullScreenPopupAt
         self.attentionBudget = attentionBudget
         self.devPreview = devPreview
     }
@@ -155,6 +155,15 @@ public enum ReminderStateMachine {
             guard let cp = checkpoint(id: id, ctx: ctx) else { break }
             switch s[id] {
             case .notified(let deliveryID, _, let count):
+                // v3.3 弹窗档期保活：等待下一个全局弹窗档期的强弹窗候选不判 missed，
+                // 保持 notified 到档期结束（由升级路径合并展示）。若到档期结束仍未升级
+                // （如被每日上限拦下），窗口唤醒会再次触发并走正常 missed 路径。
+                if !deliveryID.hasPrefix(Self.badgeDeliveryPrefix),
+                   strongPopupAllowed(for: cp, ctx: ctx),
+                   ReminderStateMachine.fullScreenPopupKeepAliveActive(
+                       lastFullScreenPopupAt: ctx.lastFullScreenPopupAt, ctx: ctx) {
+                    break
+                }
                 s[id] = .missed(reason: .responseWindow)
                 fx.append(.dismiss(deliveryID: deliveryID))
                 fx.append(.cancelWakeup(key: WakeupKey.escalate(id)))
@@ -196,10 +205,10 @@ public enum ReminderStateMachine {
                   !deliveryID.hasPrefix(Self.badgeDeliveryPrefix),
                   let cp = checkpoint(id: id, ctx: ctx) else { break }
 
-            // v2.12 融合提醒：合并最小间隔内不弹聚合全屏（与引擎 reconcileWakeups 顺延语义一致）。
+            // v3.3 全局弹窗档期：任意全屏弹窗（单项或合并）之后的最小间隔内不弹（与引擎 reconcileWakeups 顺延语义一致）。
             // 到点但仍在节流期内 → 保持 notified，由引擎重排升级唤醒到节流结束（不弹、不丢弃）。
             if strongPopupAllowed(for: cp, ctx: ctx),
-               ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx) != nil {
+               ReminderStateMachine.fullScreenPopupSpacingRemaining(lastFullScreenPopupAt: ctx.lastFullScreenPopupAt, ctx: ctx) != nil {
                 break
             }
 
@@ -981,19 +990,30 @@ public enum ReminderStateMachine {
         return remaining > 1.0 ? remaining : nil
     }
 
-    // MARK: - 融合提醒（v2.12）
+    // MARK: - 全局弹窗档期（v3.3）
 
-    /// 两次合并展示之间的最小间隔（秒）。
-    public static func mergeIntervalSeconds(_ settings: AppSettings) -> TimeInterval {
+    /// 任意两次全屏强弹窗（单项或合并）之间的最小间隔（秒）。
+    public static func fullScreenPopupSpacingSeconds(_ settings: AppSettings) -> TimeInterval {
         TimeInterval(max(10, min(120, settings.reminder.mergeMinIntervalMinutes)) * 60)
     }
 
-    /// 距离下一次允许合并展示还需等待的秒数；已允许或从未合并过返回 nil。
-    public static func mergeThrottleRemaining(lastMergedPopupAt: Date?, ctx: ReduceContext) -> TimeInterval? {
-        guard let last = lastMergedPopupAt else { return nil }
-        let interval = mergeIntervalSeconds(ctx.settings)
+    /// 距离下一个允许全屏弹窗的档期还需等待的秒数；已到档期或从未弹过返回 nil。
+    public static func fullScreenPopupSpacingRemaining(lastFullScreenPopupAt: Date?, ctx: ReduceContext) -> TimeInterval? {
+        guard let last = lastFullScreenPopupAt else { return nil }
+        let interval = fullScreenPopupSpacingSeconds(ctx.settings)
         let remaining = interval - ctx.now.timeIntervalSince(last)
         return remaining > 1.0 ? remaining : nil
+    }
+
+    /// v3.3 档期保活缓冲（秒）：档期结束后短暂宽限，保证「档期结束的升级唤醒」
+    /// 先于「保活窗口唤醒」执行（进程休眠唤醒两者同批触发时也不会误判 missed）。
+    public static let fullScreenPopupKeepAliveGrace: TimeInterval = 120
+
+    /// 强弹窗候选是否处于「档期保活」窗口内（档期内 + 档期后缓冲期）。
+    public static func fullScreenPopupKeepAliveActive(lastFullScreenPopupAt: Date?, ctx: ReduceContext) -> Bool {
+        guard let last = lastFullScreenPopupAt else { return false }
+        let horizon = fullScreenPopupSpacingSeconds(ctx.settings) + fullScreenPopupKeepAliveGrace
+        return ctx.now.timeIntervalSince(last) < horizon
     }
 
     /// 收集与 `triggerID` 同窗口、同状态、允许强弹窗的已通知候选，合并为一组。
@@ -1112,7 +1132,7 @@ public enum ReminderStateMachine {
             }
             if strong, strongPopupThrottleRemaining(for: c.taskID, ctx: ctx) != nil { continue }
             // v2.12 融合提醒：合并最小间隔内不弹聚合全屏，节流期内所有强弹窗候选均不参与仲裁
-            if strong, ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx) != nil { continue }
+            if strong, ReminderStateMachine.fullScreenPopupSpacingRemaining(lastFullScreenPopupAt: ctx.lastFullScreenPopupAt, ctx: ctx) != nil { continue }
             let lastShown = lastStrongPopupDate(for: c.taskID, ctx: ctx) ?? .distantPast
             candidates.append((cid, lastShown, pol.mergePriority))
         }

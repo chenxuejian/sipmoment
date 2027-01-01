@@ -7,7 +7,7 @@ import Foundation
 /// 1. **设置层**：`ReminderSettings` 三个新字段的默认值、Codable 往返、`SettingsValidator` 三条新校验；
 /// 2. **reducer 层**：`mergeCandidates` 的窗口 / 上限 / 去重 / 开关 / 同状态判定，
 ///    以及升级触发时「一个聚合 FullScreenRequest + 组内全部置 escalated」与「合并关闭保持单项」；
-/// 3. **节流层**：`mergeIntervalSeconds` / `mergeThrottleRemaining` 的钳制与剩余计算，
+/// 3. **节流层**：`fullScreenPopupSpacingSeconds` / `fullScreenPopupSpacingRemaining` 的钳制与剩余计算，
 ///    以及引擎 `reconcileWakeups` 在合并最小间隔内顺延升级排期。
 enum MergeReminderTests {
     private static let cal = Calendar.sipMoment
@@ -46,7 +46,7 @@ enum MergeReminderTests {
                                     settings: AppSettings = .default,
                                     checkpoints: [Checkpoint],
                                     policies: [TaskID: CheckpointPolicy],
-                                    lastMergedPopupAt: Date? = nil) -> ReduceContext {
+                                    lastFullScreenPopupAt: Date? = nil) -> ReduceContext {
         let quiet = QuietContext(now: now,
                                  schedule: settings.schedule,
                                  settings: settings,
@@ -70,7 +70,7 @@ enum MergeReminderTests {
             copyProvider: nil,
             lastStrongPopupAt: nil,
             lastStrongPopupAtByTask: [:],
-            lastMergedPopupAt: lastMergedPopupAt
+            lastFullScreenPopupAt: lastFullScreenPopupAt
         )
     }
 
@@ -167,7 +167,7 @@ enum MergeReminderTests {
                                    checkpoints: [Checkpoint],
                                    policies: [TaskID: CheckpointPolicy],
                                    settings: AppSettings,
-                                   lastMergedPopupAt: Date? = nil) -> (ReminderEngine, EngineFakeClock, ReminderStateStore, Recorder) {
+                                   lastFullScreenPopupAt: Date? = nil) -> (ReminderEngine, EngineFakeClock, ReminderStateStore, Recorder) {
         let clock = EngineFakeClock(now: now)
         let store = ReminderStateStore(day: day)
         let engine = ReminderEngine(clock: clock, store: store, calendar: cal)
@@ -194,7 +194,7 @@ enum MergeReminderTests {
                 copyProvider: nil,
                 lastStrongPopupAt: nil,
                 lastStrongPopupAtByTask: [:],
-                lastMergedPopupAt: lastMergedPopupAt
+                lastFullScreenPopupAt: lastFullScreenPopupAt
             )
         }
         engine.onPersist = { record in recorder.persisted.append(record) }
@@ -539,29 +539,29 @@ enum MergeReminderTests {
 
             // MARK: 节流层
 
-            TestCase(name: "mergeIntervalSeconds：钳制到 10–120 分钟") {
+            TestCase(name: "fullScreenPopupSpacingSeconds：钳制到 10–120 分钟") {
                 var s = AppSettings.default
                 s.reminder.mergeMinIntervalMinutes = 30
-                try expectEqual(ReminderStateMachine.mergeIntervalSeconds(s), 1800, "30 分钟 = 1800 秒")
+                try expectEqual(ReminderStateMachine.fullScreenPopupSpacingSeconds(s), 1800, "30 分钟 = 1800 秒")
                 s.reminder.mergeMinIntervalMinutes = 5
-                try expectEqual(ReminderStateMachine.mergeIntervalSeconds(s), 600, "5 分钟钳制为 10 分钟 = 600 秒")
+                try expectEqual(ReminderStateMachine.fullScreenPopupSpacingSeconds(s), 600, "5 分钟钳制为 10 分钟 = 600 秒")
                 s.reminder.mergeMinIntervalMinutes = 300
-                try expectEqual(ReminderStateMachine.mergeIntervalSeconds(s), 7200, "300 分钟钳制为 120 分钟 = 7200 秒")
+                try expectEqual(ReminderStateMachine.fullScreenPopupSpacingSeconds(s), 7200, "300 分钟钳制为 120 分钟 = 7200 秒")
             },
 
-            TestCase(name: "mergeThrottleRemaining：从未合并 / 间隔内剩余 / 已过间隔返回 nil") {
+            TestCase(name: "fullScreenPopupSpacingRemaining：从未合并 / 间隔内剩余 / 已过间隔返回 nil") {
                 let now = cal.date(on: day, minuteOfDay: 631)
                 var settings = AppSettings.default
                 settings.reminder.mergeMinIntervalMinutes = 30
                 let ctx = makeContext(now: now, settings: settings, checkpoints: [], policies: [:])
 
-                try expectNil(ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: nil, ctx: ctx),
+                try expectNil(ReminderStateMachine.fullScreenPopupSpacingRemaining(lastFullScreenPopupAt: nil, ctx: ctx),
                               "从未合并过应返回 nil（不节流）")
                 let recent = now.addingTimeInterval(-600) // 10 分钟前合并过
-                let remaining = try expectNotNil(ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: recent, ctx: ctx))
+                let remaining = try expectNotNil(ReminderStateMachine.fullScreenPopupSpacingRemaining(lastFullScreenPopupAt: recent, ctx: ctx))
                 try expect(abs(remaining - 1200) < 0.001, "30 分钟间隔内已过 10 分钟，剩余应约 1200 秒")
                 let old = now.addingTimeInterval(-1900) // 31 分 40 秒前
-                try expectNil(ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: old, ctx: ctx),
+                try expectNil(ReminderStateMachine.fullScreenPopupSpacingRemaining(lastFullScreenPopupAt: old, ctx: ctx),
                               "已过间隔应返回 nil")
             },
 
@@ -579,7 +579,7 @@ enum MergeReminderTests {
                 let lastMerged = now.addingTimeInterval(-600)
                 let (engine, clock, store, recorder) = MainActor.assumeIsolated {
                     makeEngine(now: now, checkpoints: [water], policies: policies,
-                               settings: settings, lastMergedPopupAt: lastMerged)
+                               settings: settings, lastFullScreenPopupAt: lastMerged)
                 }
                 MainActor.assumeIsolated {
                     store.replaceCheckpoints([water])
@@ -619,7 +619,7 @@ enum MergeReminderTests {
                 let lastMerged = now.addingTimeInterval(-840)
                 let (engine, clock, store, recorder) = MainActor.assumeIsolated {
                     makeEngine(now: now, checkpoints: [water], policies: policies,
-                               settings: settings, lastMergedPopupAt: lastMerged)
+                               settings: settings, lastFullScreenPopupAt: lastMerged)
                 }
                 MainActor.assumeIsolated {
                     store.replaceCheckpoints([water])

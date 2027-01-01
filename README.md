@@ -148,7 +148,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **453 个用例 / 40 个测试套件全部通过**：
+当前 **459 个用例 / 41 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -192,6 +192,7 @@ swift build --disable-sandbox
 | FocusPolicy | 专注优先 v3.0：DND 窗口 / 预设 / 分级路由 / 注意力预算 / reducer 降级 / 专注会话与摘要 | 19 |
 | ReminderBatchCenter | 统一处理提醒 v3.1：12 项列表 / 状态与可编辑字段 / 批量选择与修改 / 统一确认 / 取消二次确认 / 保存失败保留草稿 / 保存反馈 | 18 |
 | StrongPopupQuota | 强弹窗每日配额 v3.2：正式环境 8 次/日（聚合弹窗按弹窗去重）/ 开发预览测试不计入配额 / 限频规则仍生效 | 8 |
+| PopupSpacing | 全局弹窗档期 v3.3：单项弹窗也占档 / 档期内升级顺延 / 候选跨响应窗口保活 / 档期结束合并展示 / 缓冲期后有界 missed | 6 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -316,6 +317,15 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 - **实测（正式实例）**：覆盖安装并重启正式实例后，`strictEscalationCount` 由 10 恢复为 5（上午 5 次弹窗），预留的 3 次额度立即生效；18:00 检查点触发通知，18:01 按既有逻辑弹出合并强弹窗（water + eyeRest + standUp，聚合组只计 1 次，当日计数 5 → 6，3 条 `escalated` 事件 `reason` 为空、无 `devPreview` 标记）。
 - **测试**：新增 `StrongPopupQuota` 套件（8 个用例），覆盖 `DevPreview` 环境判定（正式 / 显式开关 / 隔离目录 / 调试变量）、正式环境达上限拦截且第 8 次仍可弹、开发预览达上限仍弹且事件带 `devPreview` 标记不写 `strictDailyCap`、开发预览仍执行按任务最小间隔与合并节流、`strictEscalationCount` 聚合去重与排除 `devPreview`、`stats` 排除 `devPreview`、重启恢复 / 计数（`Coordinator` 开发模式不递增计数但刷新限频时间戳，正式模式 +1）；全量 453 个测试通过，UI 走查 11 场景存活。
 
+### 全局弹窗档期：避免短时间重复强弹窗（v3.3）
+
+- **问题**：v3.2 及之前，`mergeMinIntervalMinutes`（30 分钟节流）只在「合并弹窗」时计时——单项弹窗（如 20 分钟间隔的护眼）不占档，导致单项弹窗后十多分钟又弹下一次；且合并只收「已到升级期限」的候选，相近时间的提醒经常单项弹出。
+- **全局弹窗档期**：`Coordinator.presentFullScreen` 改为**任何全屏弹窗（单项或合并）都记录档期时刻**，任意两次全屏强弹窗之间至少间隔「全局弹窗间隔」（`mergeMinIntervalMinutes`，默认 30 分钟，设置页可调 15/30/45/60）。档期内到期的升级由引擎 `reconcileWakeups` 顺延到档期结束，不弹也不丢。
+- **档期保活**：等待档期的强弹窗候选不再被响应窗口（10 分钟）判 missed——reducer `responseWindowElapsed` 与引擎排期同步保活，候选保持 `notified` 到档期结束，在下一个档期与其他已通知候选**合并为一次聚合弹窗**展示。保活有界：档期结束 + 120 秒缓冲期内仍未升级（如被每日上限拦下），候选正常判 missed，不永久滞留。
+- **设置更名**：原「合并最小间隔」更名为「全局弹窗间隔」，原「最小间隔」更名为「同任务最小间隔」（按任务 20–45 分钟，语义不变）；设置页提示文案同步更新。
+- **工作专注场景**：沿用既有能力——主面板「专注 N 分钟」限时会话（期间提醒标记 `focusSession` 并在会话结束发摘要）、设置页「专注时自动抑制（专注会话 / IDE 前台）」「会议 / 演示时自动抑制」、v3.0「专注与免打扰」策略（软免打扰屏蔽全屏保留通知 / 定时免打扰 / 全局注意力预算）。
+- **测试**：新增 `PopupSpacing` 套件（6 个用例），覆盖 reducer 保活（档期内强弹窗候选不 missed / 非强弹窗候选正常 missed / 档期已过正常 missed）、引擎单项弹窗占档后另一任务顺延 30 分钟弹出、等待档期候选跨响应窗口保活并在档期结束与已通知候选合并展示、每日上限拦下后缓冲期结束判 missed 不永久滞留；全量 459 个测试通过。
+
 ## 隐私
 
 - **零网络**：应用自身不发送任何网络请求
@@ -349,7 +359,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 40 个套件（453 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 41 个套件（459 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh

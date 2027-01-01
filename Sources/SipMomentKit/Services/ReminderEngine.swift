@@ -150,6 +150,19 @@ final class ReminderEngine {
                     && ReminderRouter.allowsLegacyEscalation(taskID: cp.taskID, settings: ctx.settings)
                 guard (wantsStrong || wantsLegacy),
                       !ctx.settings.isStrictDegraded(at: ctx.now) else { break }
+                // v3.3 弹窗档期保活：全局弹窗档期内，强弹窗候选的响应窗口唤醒顺延到
+                // 档期结束之后（+90s，让升级唤醒先行），等待在下一个档期合并展示；
+                // reducer 的 responseWindowElapsed 同步保活，档期后仍未升级才判 missed。
+                if wantsStrong,
+                   ReminderStateMachine.fullScreenPopupKeepAliveActive(
+                       lastFullScreenPopupAt: ctx.lastFullScreenPopupAt, ctx: ctx) {
+                    // 保活窗口 = 档期结束 + 缓冲期（升级唤醒在档期结束先行触发）
+                    let alive = (ctx.lastFullScreenPopupAt ?? ctx.now)
+                        .addingTimeInterval(ReminderStateMachine.fullScreenPopupSpacingSeconds(ctx.settings)
+                                            + ReminderStateMachine.fullScreenPopupKeepAliveGrace)
+                    let normal = notifiedAt.addingTimeInterval(responseWindow)
+                    desired[WakeupKey.window(id)] = max(normal, alive)
+                }
                 // 同一次通知最多尝试升级一次，避免被上限 / 限流 / 互斥拦下后反复重排过期期限
                 if escalationAttempted[id] == notifiedAt { break }
                 var escalateAt = notifiedAt.addingTimeInterval(delay)
@@ -158,12 +171,12 @@ final class ReminderEngine {
                     let earliest = last.addingTimeInterval(ReminderStateMachine.strongPopupIntervalSeconds(ctx.settings))
                     if earliest > escalateAt { escalateAt = earliest }
                 }
-                // v2.12 融合提醒：合并最小间隔内不重复弹聚合全屏，顺延升级时点。
-                // 若顺延后超出响应窗口，仍允许排期——到点时 reducer 的合并节流检查
-                // 会保持 notified 不弹（不静默丢弃），等待后续重排或响应窗口自然结束。
+                // v3.3 全局弹窗档期：档期内不重复弹全屏（单项或合并都占档），顺延升级时点。
+                // 若顺延后超出响应窗口，仍允许排期——响应窗口已被保活顺延（见上方 v3.3），
+                // 到点时 reducer 会在档期结束后的弹窗中合并展示，不会被静默丢弃。
                 if wantsStrong,
-                   let remaining = ReminderStateMachine.mergeThrottleRemaining(
-                       lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx),
+                   let remaining = ReminderStateMachine.fullScreenPopupSpacingRemaining(
+                       lastFullScreenPopupAt: ctx.lastFullScreenPopupAt, ctx: ctx),
                    remaining > escalateAt.timeIntervalSince(ctx.now) {
                     escalateAt = ctx.now.addingTimeInterval(remaining)
                     desired[WakeupKey.escalate(id)] = escalateAt
@@ -267,11 +280,11 @@ final class ReminderEngine {
                 escalationAttempted[identifier] = notifiedAt
             }
             await handle(.escalationDelayElapsed(checkpointID: identifier))
-            // v2.12 融合提醒：若升级被合并节流拦下（状态仍为 notified 且节流剩余 > 0），
-            // 重置升级尝试标记，让 reconcileWakeups 把升级唤醒重排到节流结束后。
+            // v3.3 全局弹窗档期：若升级被弹窗档期拦下（状态仍为 notified 且档期剩余 > 0），
+            // 重置升级尝试标记，让 reconcileWakeups 把升级唤醒重排到档期结束后。
             if case .notified = store.state(of: identifier),
                let ctx = contextBuilder?(),
-               ReminderStateMachine.mergeThrottleRemaining(lastMergedPopupAt: ctx.lastMergedPopupAt, ctx: ctx) != nil {
+               ReminderStateMachine.fullScreenPopupSpacingRemaining(lastFullScreenPopupAt: ctx.lastFullScreenPopupAt, ctx: ctx) != nil {
                 escalationAttempted.removeValue(forKey: identifier)
             }
         default:

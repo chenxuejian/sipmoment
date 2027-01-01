@@ -47,6 +47,7 @@ runner.add(MergeReminderTests.suite)
 runner.add(FocusPolicyTests.suite)
 runner.add(ReminderBatchCenterTests.suite)
 runner.add(StrongPopupQuotaTests.suite)
+runner.add(PopupSpacingTests.suite)
 
 let success = runner.run()
 exit(success ? 0 : 1)

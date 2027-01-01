@@ -349,7 +349,7 @@ extension SettingsView {
         let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
 
         // 表头说明条
-        let hint = NSTextField(wrappingLabelWithString: "每条提醒可独立开启「全屏强弹窗」：开启后到点先发系统通知，未响应再升级为全屏强弹窗；未开启时使用默认提醒方式（系统通知 / 悬浮卡）。默认只开喝水 / 护眼 / 起身，两次全屏之间至少间隔 20–45 分钟。融合提醒：时间窗口内到期的多条提醒会合并为一次聚合全屏展示，避免频繁打断；合并最小间隔内不重复弹聚合全屏。")
+        let hint = NSTextField(wrappingLabelWithString: "每条提醒可独立开启「全屏强弹窗」：开启后到点先发系统通知，未响应再升级为全屏强弹窗；未开启时使用默认提醒方式（系统通知 / 悬浮卡）。v3.3 全局弹窗档期：任意两次全屏弹窗（单项或合并）之间至少间隔「全局弹窗间隔」（默认 30 分钟）；档期内到期的多条提醒会保活并在下一个档期合并为一次聚合弹窗展示，等待档期不会被判未响应。")
         hint.font = SipTheme.Font.caption
         hint.textColor = SipTheme.Color.textSecondary
         hint.maximumNumberOfLines = 3
@@ -375,10 +375,10 @@ extension SettingsView {
         addGroupCard("全屏强弹窗（A 级）", [
             hintBox,
             formRow("", control: makeCheckbox(title: "启用全屏强弹窗（总开关）", kind: .strongPopupsEnabled)),
-            formRow("最小间隔", control: makeChoicePopup(key: .strongPopupMinInterval, width: 120), key: .strongPopupMinInterval),
+            formRow("同任务最小间隔", control: makeChoicePopup(key: .strongPopupMinInterval, width: 120), key: .strongPopupMinInterval),
             formRow("合并时间窗口", control: makeChoicePopup(key: .mergeWindowMinutes, width: 120), key: .mergeWindowMinutes),
             formRow("单次最多合并", control: makeChoicePopup(key: .mergeMaxItems, width: 120), key: .mergeMaxItems),
-            formRow("合并最小间隔", control: makeChoicePopup(key: .mergeMinIntervalMinutes, width: 120), key: .mergeMinIntervalMinutes),
+            formRow("全局弹窗间隔", control: makeChoicePopup(key: .mergeMinIntervalMinutes, width: 120), key: .mergeMinIntervalMinutes),
             formRow("", control: makeCheckbox(title: "会议 / 演示时自动抑制", kind: .suppressDuringMeetings)),
             formRow("", control: makeCheckbox(title: "专注时自动抑制（专注会话 / IDE 前台）", kind: .suppressDuringFocus)),
             formRow("一键静默", control: silenceRow),
