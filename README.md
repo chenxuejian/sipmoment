@@ -19,6 +19,7 @@
 - **12 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息、**提肛运动 / 盆底肌**，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关、设置间隔与提醒方式（单条「全屏强弹窗」开关）
 - **全屏遮罩强提醒**：默认只开 3 类（喝水 / 护眼 / 起身），每条提醒可独立开启或关闭「全屏强弹窗」（例如把「提肛运动」设为全屏强弹窗）；开启后到点先发系统通知、未响应再升级为全屏，未开启时使用默认提醒方式（系统通知 / 悬浮卡）。全屏渲染按 `request.taskID` 适配全部 12 类提醒（类别徽章 + 任务自身文案；喝水走 30/50/100 ml 三档按钮，其余任务走「已完成，继续工作」）。调度层按任务独立计算最小间隔（20–45 分钟）并做公平轮转：多条同时到期时最久未弹全屏的任务优先，已有全屏展示时不抢占，避免喝水提醒长期独占强弹窗。10 秒倒计时解锁、一键记录 / 完成、长按跳过；居中卡片式大字号布局（类别徽章 → 52pt 主标题 → 22pt 说明 → 96pt 倒计时 + 解锁进度条 → 主次按钮 → 长按跳过），层级清晰、美观大气
 - **融合多提醒（v2.12）**：合并时间窗口内到期的多条强弹窗提醒自动合并为一次「聚合全屏列表」展示（顶部「N 项待办」摘要 + 逐项完成），避免每隔几分钟弹一次全屏打断深度工作；合并规则可配置——合并时间窗口（30–120 分钟）、单次最多合并条数（2–5 条）、合并最小间隔（15–60 分钟，间隔内不重复弹聚合全屏）；组内超量项不丢弃、走独立通道，重要提醒不被遗漏
+- **统一强弹窗 Digest（v3.4）**：任意一次全屏强弹窗都把当前**全部已启用提醒项合并到同一个弹窗**一次性展示，不再逐条弹出。列表按设置页顺序完整显示每项的原有标题、说明与状态，每项带独立「启用」开关——关闭即时移出弹窗并落库到设置，不再出现在后续强弹窗、也不参与「全部完成」；「管理提醒项」可随时重新启用。文案与触发链路（检查点 → 通知 → 升级 → 静默 → 合并/公平仲裁 → 全局弹窗档期 → 全屏）不变，喝水三档快捷记录与统一完成按钮保留
 - **专注优先策略（v3.0，可选开关，默认关闭）**：在保留既有提醒引擎的前提下加入「集中调度 + 分级路由」。为每条提醒提供 T0 仅记录 / T1 菜单栏角标 / T2 系统通知 / T3 全屏强弹窗四级投递通道，并引入全局注意力预算（全屏每日上限默认 3 次、全局冷却默认 60 分钟；通知每日上限默认 12 次、最小间隔默认 15 分钟），超预算自动降级为角标并记录 `focusBudget` 事件；支持按星期的定时免打扰窗口（hard 全部静默 / soft 仅屏蔽全屏，内置午间 12:00–13:30 预设）；支持限时专注会话（默认 50 分钟，到点自动结束并发送「期间 N 条提醒已静默」摘要）；内置 3 套策略预设（专注优先 / 均衡 / 严格自律），设置页新增「专注与免打扰」卡片，主面板专注按钮显示剩余分钟数
 - **一键静默与自动抑制**：支持静默 2 小时 / 恢复；会议白名单、专注会话 / 专注类应用前台、空闲、午休、睡眠锁屏、达标后自动抑制
 - **严格模式**（可选）：全屏提醒，10 秒倒计时解锁；喝水任务提供 `+30 ml` / `+50 ml` / `+100 ml` 三档按钮，点击即记并立即关闭全屏；支持稍后、长按 3 秒跳过、每日上限与连续跳过降级
@@ -148,7 +149,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **459 个用例 / 41 个测试套件全部通过**：
+当前 **469 个用例 / 42 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -193,6 +194,7 @@ swift build --disable-sandbox
 | ReminderBatchCenter | 统一处理提醒 v3.1：12 项列表 / 状态与可编辑字段 / 批量选择与修改 / 统一确认 / 取消二次确认 / 保存失败保留草稿 / 保存反馈 | 18 |
 | StrongPopupQuota | 强弹窗每日配额 v3.2：正式环境 8 次/日（聚合弹窗按弹窗去重）/ 开发预览测试不计入配额 / 限频规则仍生效 | 8 |
 | PopupSpacing | 全局弹窗档期 v3.3：单项弹窗也占档 / 档期内升级顺延 / 候选跨响应窗口保活 / 档期结束合并展示 / 缓冲期后有界 missed | 6 |
+| StrongPopupDigest | 统一强弹窗 Digest v3.4：全部已启用项一次弹窗 / 原有标题说明逐字保留 / 每行独立开关与即时过滤 / 开关持久化 / 统一完成排除关闭项 / 管理提醒项入口 / 列表高度自适应 | 10 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -216,6 +218,7 @@ SIPMOMENT_DEBUG_OPEN=fullscreen /Applications/SipMoment.app/Contents/MacOS/SipMo
 SIPMOMENT_DEBUG_OPEN=floatingcard /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_OPEN=donate      /Applications/SipMoment.app/Contents/MacOS/SipMoment
 SIPMOMENT_DEBUG_OPEN=batch       /Applications/SipMoment.app/Contents/MacOS/SipMoment   # v3.1 统一处理提醒强弹窗
+SIPMOMENT_DEBUG_OPEN=digest      /Applications/SipMoment.app/Contents/MacOS/SipMoment   # v3.4 统一强弹窗 Digest（全量提醒项一次展示）
 SIPMOMENT_DEBUG_TAB=0..5        # 配合 settings 选中指定 Tab（0 节奏/1 目标/2 提醒/3 健康提醒/4 数据/5 通用）
 SIPMOMENT_DEBUG_APPEARANCE=dark # 强制深色外观验证 Design Tokens（不改系统设置）
 SIPMOMENT_DEBUG_SKIP_ONBOARDING=1  # 跳过首次引导
@@ -326,6 +329,16 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 - **工作专注场景**：沿用既有能力——主面板「专注 N 分钟」限时会话（期间提醒标记 `focusSession` 并在会话结束发摘要）、设置页「专注时自动抑制（专注会话 / IDE 前台）」「会议 / 演示时自动抑制」、v3.0「专注与免打扰」策略（软免打扰屏蔽全屏保留通知 / 定时免打扰 / 全局注意力预算）。
 - **测试**：新增 `PopupSpacing` 套件（6 个用例），覆盖 reducer 保活（档期内强弹窗候选不 missed / 非强弹窗候选正常 missed / 档期已过正常 missed）、引擎单项弹窗占档后另一任务顺延 30 分钟弹出、等待档期候选跨响应窗口保活并在档期结束与已通知候选合并展示、每日上限拦下后缓冲期结束判 missed 不永久滞留；全量 459 个测试通过。
 
+### 统一强弹窗 Digest：所有提醒项一次展示（v3.4）
+
+- **目标**：把「需要提醒的事项」合并到同一个全屏强弹窗里一次性展示，不再逐条弹出打断工作；**原有提醒内容与触发逻辑完全保留**。v3.3 的「全局弹窗档期」仍是触发层约束（任意两次全屏至少间隔默认 30 分钟），v3.4 改造的是「弹窗里装什么」：档期到点后由 `Coordinator.presentFullScreen` 统一注入当前全部已启用提醒项。
+- **领域层**：`Domain/Reminder/StrongPopupDigest.swift` 提供 `StrongPopupDigestItem / StrongPopupDigestContent / StrongPopupDigest`。`items(settings:contents:states:checkpoints:)` 按 `TaskDisplayCatalog.order` 顺序只收录 `taskConfigs[taskID].enabled == true` 的项；每项 `headline / detail` 直接来自 `WellnessTask.fullScreenCopy(for:context:)`，逐字沿用原全屏文案（含喝水缺口说明），`needsAction / checkpointID` 由当前 `notified / escalated` 检查点推导。另有 `visibleItems`（运行时开关即时过滤）、`summary`（`共 N 项提醒 · M 项待处理`）、`completionCheckpointIDs`（合并组 + 待处理项去重，排除已关闭项）。
+- **请求注入**：`FullScreenRequest` 新增 `digestItems: [StrongPopupDigestItem]`（默认 `[]`，全部既有 init 参数保持兼容）、`isDigest`、`digestSummaryText`、`withDigestItems(_:)`。`ReminderCoordinator.strongPopupDigestItems()` 读取设置/任务/状态/检查点生成内容，`presentFullScreen` 在任何一次全屏展示前调用 `withDigestItems` 富化请求，因此**单项弹窗、合并弹窗、严格模式全屏都会展示同一份 Digest 列表**，无需新增触发路径。
+- **界面**：`FullScreenBreakView` 在 Digest 模式改用可滚动的 `NSScrollView` + `DigestRowView` 列表；每行展示图标、名称、原有标题、原有说明、状态与一个独立 `NSButton(checkboxWithTitle:)`「启用」开关；顶部摘要胶囊显示 `digestSummaryText`，底部保留「全部完成 / 稍后 / 长按跳过」，喝水任务继续保留 `+30 / +50 / +100 ml` 三档快捷记录。列表高度随已启用项数量自适应（`130pt × 项数 + 间距`，上限 420pt 后转为滚动），默认 3 项可完整清晰展示不裁切；卡片放宽到 560–620pt、文字以 `.width` 对齐并锚定左右边界，避免长说明被挤成窄条。
+- **独立开关与持久化**：关闭某行开关立即隐藏该行、更新摘要、显示橙色反馈「已关闭「X」，不再出现在强弹窗中；可在「管理提醒项」重新启用」，并通过 `OverlayWindowController.Action.toggleStrongPopupItem(TaskID, Bool)` 写入 `taskConfigs[taskID].enabled` → `AppModel.saveSettings` → toast。权威开关就是设置里的「启用」，`strongPopup` 旧字段不动，只决定强弹窗资格；关闭项既不出现在后续 Digest，也不再参与「全部完成」的检查点集合。「管理提醒项」按钮（`.openBatchCenter`）先关闭全屏再打开 v3.1 统一处理中心，可重新启用已关闭的提醒项。
+- **调试入口**：`SIPMOMENT_DEBUG_OPEN=digest`（配合 `SIPMOMENT_DATA_DIR`/`SIPMOMENT_DEBUG_SKIP_ONBOARDING=1` 隔离真实数据）。截图见 `artifacts/walkthrough-v3.4/`。
+- **测试**：新增 `StrongPopupDigest` 套件（10 个用例），覆盖目录顺序与原文保留、needsAction/checkpointID 推导、关闭项排除与重新启用恢复、`visibleItems/summary`、`completionCheckpointIDs` 去重与排除、`withDigestItems` 逐字保留触发字段、UI 一屏渲染全部项且每行独立开关且布局无歧义、列表高度自适应与 420pt 封顶、关闭行即时移除 + 派发持久化动作 + 统一完成排除、管理提醒项入口；全量 469 个测试通过，零网络校验 ALL PASS，release universal 覆盖安装并真机走查（AX 3 个独立开关 → 关闭护眼后剩 2 个，DB 确认 `eyeRest enabled=False`）。
+
 ## 隐私
 
 - **零网络**：应用自身不发送任何网络请求
@@ -359,7 +372,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 41 个套件（459 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 42 个套件（469 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh

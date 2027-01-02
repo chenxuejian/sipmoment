@@ -299,6 +299,9 @@ enum PopupSpacingTests {
                 try expect(recorder.missedIDs(reason: MissReason.responseWindow.rawValue).isEmpty,
                            "等待档期的候选不应被响应窗口判 missed")
 
+                // 逐段推进避免同批唤醒竞态：10:45 先让 water 的 escalated 响应窗口自然到期
+                MainActor.assumeIsolated { clock.advance(to: water.at.addingTimeInterval(15 * 60 + 30)) }
+                pumpMain(0.3)
                 // 11:01 档期结束 → eyeRest 升级弹出（距上一弹 ≥ 30 分钟）
                 MainActor.assumeIsolated { clock.advance(to: water.at.addingTimeInterval(31 * 60 + 5)) }
                 let fired = waitOnMain(until: { recorder.fullScreen.count >= 2 })

@@ -38,6 +38,12 @@ final class BreakViewModel: NSObject {
     var onQuickLog: ((Int) -> Void)?
     /// v2.12：聚合列表「全部完成」回调（参数为组内全部检查点 ID）。
     var onCompleteAll: (([String]) -> Void)?
+    /// v3.4：Digest 逐项开关回调（任务 ID + 是否启用）。
+    var onToggleItem: ((TaskID, Bool) -> Void)?
+    /// v3.4：打开统一处理中心（重新启用已关闭项）。
+    var onOpenBatchCenter: (() -> Void)?
+    /// v3.4：本次弹窗内已被用户关闭的提醒项（即时从列表移除）。
+    var disabledTaskIDs: Set<TaskID> = []
     var onSnooze: (() -> Void)?
     var onSkip: (() -> Void)?
     var onExitStrictMode: (() -> Void)?

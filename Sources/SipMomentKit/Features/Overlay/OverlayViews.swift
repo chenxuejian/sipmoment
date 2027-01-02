@@ -43,6 +43,13 @@ final class FullScreenBreakView: NSView {
     private let mergedListView = NSView()
     private let mergedStack = NSStackView()
     private var mergedRowViews: [NSView] = []
+    // v3.4：统一强弹窗 Digest（全量提醒项一屏展示 + 每项独立开关）
+    private let digestScroll = NSScrollView()
+    private let digestDocument = FlippedDocumentView()
+    private let digestStack = NSStackView()
+    private var digestRows: [TaskID: DigestRowView] = [:]
+    private let digestFeedbackLabel = NSTextField(wrappingLabelWithString: "")
+    private let manageItemsButton = NSButton(title: "管理提醒项", target: nil, action: nil)
     private let dividerView = NSView()
     private let countdownProgress = OverlayProgressBar()
     private let headlineLabel = NSTextField(wrappingLabelWithString: "")
@@ -139,7 +146,8 @@ final class FullScreenBreakView: NSView {
 
         // v2.12.1 聚合列表：摘要做成品牌色胶囊 chip（苹果原生 pill 风格），
         // 列表改为圆角卡片行（inset 列表风）。仅在合并模式显示。
-        if let summary = request.mergedSummaryText {
+        // v3.4：Digest 模式摘要 = 全量提醒项 / 待处理数；v2.12 合并模式沿用「N 项待办」。
+        if let summary = request.digestSummaryText ?? request.mergedSummaryText {
             summaryLabel.stringValue = summary
             summaryLabel.font = SipTheme.Font.overlayBadge
             summaryLabel.textColor = SipTheme.Color.overlayBadgeTint
@@ -168,7 +176,10 @@ final class FullScreenBreakView: NSView {
         mergedStack.alignment = .width
         mergedStack.spacing = SipTheme.Space.overlayListRowGap
         mergedStack.translatesAutoresizingMaskIntoConstraints = false
-        if request.isMerged {
+        if !request.isDigest { mergedListView.addSubview(mergedStack) }
+        if request.isDigest {
+            buildDigestList()
+        } else if request.isMerged {
             for item in request.mergedItems {
                 let badge = TaskIDs.overlayBadge(for: item.taskID)
                 let icon = NSImageView()
@@ -212,8 +223,24 @@ final class FullScreenBreakView: NSView {
             }
         }
         mergedListView.translatesAutoresizingMaskIntoConstraints = false
-        mergedListView.addSubview(mergedStack)
-        mergedListView.isHidden = !request.isMerged
+        mergedListView.isHidden = !(request.isMerged || request.isDigest)
+
+        // v3.4：关闭单项后的即时反馈 + 重新启用入口（仅 Digest 模式显示）
+        digestFeedbackLabel.font = SipTheme.Font.overlayHint
+        digestFeedbackLabel.textColor = SipTheme.Color.textOnOverlaySecondary
+        digestFeedbackLabel.alignment = .center
+        digestFeedbackLabel.maximumNumberOfLines = 0
+        digestFeedbackLabel.lineBreakMode = .byWordWrapping
+        digestFeedbackLabel.isHidden = true
+        digestFeedbackLabel.setAccessibilityLabel("提醒项开关反馈")
+
+        manageItemsButton.bezelStyle = .rounded
+        manageItemsButton.font = SipTheme.Font.overlayHint
+        manageItemsButton.target = self
+        manageItemsButton.action = #selector(manageItemsAction)
+        manageItemsButton.setAccessibilityLabel("管理提醒项")
+        manageItemsButton.toolTip = "打开统一处理提醒，可重新启用已关闭的提醒项"
+        manageItemsButton.isHidden = !request.isDigest
 
         // 倒计时数字
         countdownLabel.font = SipTheme.Font.overlayDisplay
@@ -263,8 +290,8 @@ final class FullScreenBreakView: NSView {
         let quickOptions = request.resolvedQuickAddMlOptions
         let isQuickAddMode = !quickOptions.isEmpty
 
-        // 确认按钮（非喝水任务：品牌色填充；喝水三档模式下隐藏）
-        confirmButton.title = request.isMerged
+        // 确认按钮（Digest / 合并模式为「全部完成」；喝水三档模式下隐藏，Digest 模式除外）
+        confirmButton.title = (request.isDigest || request.isMerged)
             ? request.mergedConfirmTitle
             : (request.confirmButtonTitle ?? (request.shouldLogWater
                 ? ReminderConstants.quickAddTitle(request.confirmAmountMl)
@@ -276,7 +303,7 @@ final class FullScreenBreakView: NSView {
         confirmButton.target = self
         confirmButton.action = #selector(confirmAction)
         confirmButton.setAccessibilityLabel(confirmButton.title)
-        confirmButton.isHidden = isQuickAddMode
+        confirmButton.isHidden = isQuickAddMode && !request.isDigest
 
         // 喝水三档容量按钮（主色填充，与主面板 +N ml 文案一致）
         quickAddButtons = quickOptions.map { ml in
@@ -322,10 +349,21 @@ final class FullScreenBreakView: NSView {
         exitButton.translatesAutoresizingMaskIntoConstraints = false
         exitButton.isHidden = !request.allowsExitStrictMode
 
-        // 喝水模式：三容量按钮一行 + 稍后一行；非喝水任务：确认 + 稍后同一行（保持原布局）
+        // 喝水模式：三容量按钮一行 + 稍后一行；Digest 喝水模式额外保留「全部完成」行，
+        // 保证快捷饮水（原有内容）与统一确认两种动作都可用。
         let buttonArea: NSView
         if isQuickAddMode {
-            let waterStack = NSStackView(views: [quickAddRow, snoozeButton])
+            var rows: [NSView] = [quickAddRow]
+            if request.isDigest {
+                let actionRow = NSStackView(views: [confirmButton, snoozeButton])
+                actionRow.orientation = .horizontal
+                actionRow.alignment = .centerY
+                actionRow.spacing = SipTheme.Space.s4
+                rows.append(actionRow)
+            } else {
+                rows.append(snoozeButton)
+            }
+            let waterStack = NSStackView(views: rows)
             waterStack.orientation = .vertical
             waterStack.alignment = .centerX
             waterStack.spacing = SipTheme.Space.s3
@@ -357,6 +395,8 @@ final class FullScreenBreakView: NSView {
             detailLabel,
             summaryPill,
             mergedListView,
+            digestFeedbackLabel,
+            manageItemsButton,
             dividerView,
             countdownLabel,
             countdownProgress,
@@ -372,6 +412,8 @@ final class FullScreenBreakView: NSView {
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: detailLabel)
         cardStack.setCustomSpacing(SipTheme.Space.overlayListTopGap, after: summaryPill)
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: mergedListView)
+        cardStack.setCustomSpacing(SipTheme.Space.s2, after: digestFeedbackLabel)
+        cardStack.setCustomSpacing(SipTheme.Space.s3, after: manageItemsButton)
         cardStack.setCustomSpacing(SipTheme.Space.overlaySectionGap, after: dividerView)
         cardStack.setCustomSpacing(SipTheme.Space.s4, after: countdownLabel)
         cardStack.setCustomSpacing(SipTheme.Space.s3, after: countdownProgress)
@@ -382,12 +424,11 @@ final class FullScreenBreakView: NSView {
 
         var overlayConstraints: [NSLayoutConstraint] = [
             // 中央卡片：居中，宽度自适应但受屏幕与上限约束。
-            // 420（原 760）：苹果原生弹窗的克制宽度——内容少时收窄留白，
-            // 内容多时由 lessThanOrEqual 自然撑开到上限，不再横向摊得过宽。
-            // 420 = 内容区 332（420 − 44×2 内边距），恰好容纳三档按钮行（3×100 + 2×16）。
+            // 420（原 760）：苹果原生弹窗的克制宽度；v3.4 Digest 模式放宽到 620
+            // 以完整展示各项原有标题与说明（不截断、可滚动）。
             cardView.centerXAnchor.constraint(equalTo: centerXAnchor),
             cardView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            cardView.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+            cardView.widthAnchor.constraint(lessThanOrEqualToConstant: request.isDigest ? 620 : 420),
             cardView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 40),
             cardView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -40),
             cardView.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 72),
@@ -407,14 +448,9 @@ final class FullScreenBreakView: NSView {
             badgeIcon.widthAnchor.constraint(equalToConstant: 18),
             badgeIcon.heightAnchor.constraint(equalToConstant: 18),
 
-            // 聚合摘要胶囊（仅合并模式显示）
+            // 聚合摘要胶囊（仅合并 / Digest 模式显示）
             summaryPill.leadingAnchor.constraint(greaterThanOrEqualTo: cardStack.leadingAnchor),
             summaryPill.trailingAnchor.constraint(lessThanOrEqualTo: cardStack.trailingAnchor),
-
-            // 聚合列表：mergedStack 宽度锚定卡片内容区（cardStack 已 addSubview，
-            // 有共同祖先；mergedListView 此刻尚未入树，不能参与约束）。
-            // 行宽由此确定（修复遮挡的关键：行不再依赖自身固有宽度）。
-            mergedStack.widthAnchor.constraint(equalTo: cardStack.widthAnchor),
 
             // 分隔线
             dividerView.widthAnchor.constraint(equalToConstant: 280),
@@ -446,9 +482,37 @@ final class FullScreenBreakView: NSView {
             exitButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24)
         ]
 
+        // v2.12 聚合列表：mergedStack 宽度锚定卡片内容区（行宽由此确定，修复遮挡）。
+        // Digest 模式改用 digestScroll 承载列表，避免孤儿视图约束抛 NSGenericException。
+        if request.isDigest {
+            // v3.4：列表高度随已启用项数量自适应，让默认 3 项在一屏内完整、清晰地
+            // 展示（不被裁切）；超出上限时保留滚动，避免卡片撑出屏幕。
+            let visibleCount = StrongPopupDigest.visibleItems(
+                request.digestItems, disabled: viewModel.disabledTaskIDs).count
+            let rowCount = max(1, visibleCount)
+            let digestHeight = min(CGFloat(420),
+                                   CGFloat(rowCount) * 130
+                                   + CGFloat(max(0, rowCount - 1)) * 6
+                                   + 8)
+            overlayConstraints.append(contentsOf: [
+                digestScroll.topAnchor.constraint(equalTo: mergedListView.topAnchor),
+                digestScroll.leadingAnchor.constraint(equalTo: mergedListView.leadingAnchor),
+                digestScroll.trailingAnchor.constraint(equalTo: mergedListView.trailingAnchor),
+                digestScroll.bottomAnchor.constraint(equalTo: mergedListView.bottomAnchor),
+                digestScroll.widthAnchor.constraint(equalTo: cardStack.widthAnchor),
+                digestScroll.heightAnchor.constraint(equalToConstant: digestHeight)
+            ])
+        } else {
+            overlayConstraints.append(mergedStack.widthAnchor.constraint(equalTo: cardStack.widthAnchor))
+        }
         // 三档按钮行宽度约束仅在三档模式下激活：非 water 模式（isQuickAddMode=false）
         // 时 quickAddRow 从未加入任何 stack，是孤儿视图，双视图约束会因无共同祖先抛
         // NSGenericException（测试崩溃根因）。
+        if request.isDigest {
+            // Digest 模式给卡片一个明确的最小宽度：centerX 对齐下内容宽度互相依赖，
+            // 否则卡片会收窄到 420、文字仍被挤成窄条。
+            overlayConstraints.append(cardView.widthAnchor.constraint(greaterThanOrEqualToConstant: 560))
+        }
         if isQuickAddMode {
             overlayConstraints.append(quickAddRow.widthAnchor.constraint(equalTo: cardStack.widthAnchor))
         }
@@ -512,14 +576,88 @@ final class FullScreenBreakView: NSView {
                 row.layer?.borderColor = SipTheme.Color.overlayListRowStroke.cgColor
                 row.layer?.borderWidth = 1
             }
+            for row in digestRows.values { row.applyColors() }
             dividerView.layer?.backgroundColor = SipTheme.Color.overlayDivider.cgColor
         }
     }
 
+    // MARK: v3.4 统一强弹窗 Digest
+
+    /// 构建可滚动的全量提醒项列表：每项完整展示原有标题 / 说明并带独立启用开关。
+    private func buildDigestList() {
+        digestScroll.translatesAutoresizingMaskIntoConstraints = false
+        digestScroll.hasVerticalScroller = true
+        digestScroll.autohidesScrollers = true
+        digestScroll.drawsBackground = false
+        digestScroll.borderType = .noBorder
+        digestScroll.documentView = digestDocument
+
+        digestDocument.translatesAutoresizingMaskIntoConstraints = false
+        digestStack.orientation = .vertical
+        digestStack.alignment = .width
+        digestStack.spacing = 6
+        digestStack.translatesAutoresizingMaskIntoConstraints = false
+        digestDocument.addSubview(digestStack)
+        NSLayoutConstraint.activate([
+            digestDocument.topAnchor.constraint(equalTo: digestScroll.contentView.topAnchor),
+            digestDocument.leadingAnchor.constraint(equalTo: digestScroll.contentView.leadingAnchor),
+            digestDocument.trailingAnchor.constraint(equalTo: digestScroll.contentView.trailingAnchor),
+            digestStack.topAnchor.constraint(equalTo: digestDocument.topAnchor),
+            digestStack.leadingAnchor.constraint(equalTo: digestDocument.leadingAnchor),
+            digestStack.trailingAnchor.constraint(equalTo: digestDocument.trailingAnchor),
+            digestStack.bottomAnchor.constraint(equalTo: digestDocument.bottomAnchor)
+        ])
+
+        for item in viewModel.request.digestItems {
+            let row = DigestRowView(item: item)
+            row.onToggle = { [weak self] taskID, enabled in
+                self?.handleDigestToggle(taskID, enabled)
+            }
+            digestStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: digestStack.widthAnchor).isActive = true
+            digestRows[item.taskID] = row
+        }
+        mergedListView.addSubview(digestScroll)
+    }
+
+    /// 逐项开关：关闭后该项即时从本次弹窗移除，并写回设置（下次弹窗也不再出现）。
+    private func handleDigestToggle(_ taskID: TaskID, _ enabled: Bool) {
+        if enabled {
+            viewModel.disabledTaskIDs.remove(taskID)
+            digestRows[taskID]?.isHidden = false
+        } else {
+            viewModel.disabledTaskIDs.insert(taskID)
+            digestRows[taskID]?.isHidden = true
+        }
+        let visible = StrongPopupDigest.visibleItems(viewModel.request.digestItems,
+                                                     disabled: viewModel.disabledTaskIDs)
+        summaryLabel.stringValue = StrongPopupDigest.summary(visible)
+        let name = TaskDisplayCatalog.name(for: taskID)
+        digestFeedbackLabel.stringValue = enabled
+            ? "已启用「\(name)」"
+            : "已关闭「\(name)」，不再出现在强弹窗中；可在「管理提醒项」重新启用"
+        digestFeedbackLabel.isHidden = false
+        viewModel.onToggleItem?(taskID, enabled)
+    }
+
+    /// 「全部完成」：本次合并组 + 列表中仍启用且待处理的检查点，去重后统一确认。
+    private func digestCompletionIDs() -> [String] {
+        StrongPopupDigest.completionCheckpointIDs(items: viewModel.request.digestItems,
+                                                  disabled: viewModel.disabledTaskIDs,
+                                                  mergedItems: viewModel.request.mergedItems)
+    }
+
+    @objc private func manageItemsAction() {
+        viewModel.onOpenBatchCenter?()
+    }
+
     @objc private func confirmAction() {
-        // 聚合模式：一次回调全部检查点，由 AppModel 逐个派发 userLogged；
+        // v3.4 Digest 模式：一次回调当前可见的全部待处理检查点；
+        // v2.12 聚合模式：一次回调组内全部检查点，由 AppModel 逐个派发 userLogged；
         // 单项模式：保持原有 onConfirm 回调。
-        if viewModel.request.isMerged {
+        if viewModel.request.isDigest {
+            viewModel.onCompleteAll?(digestCompletionIDs())
+        } else if viewModel.request.isMerged {
             viewModel.onCompleteAll?(viewModel.request.mergedItems.map(\.checkpointID))
         } else {
             viewModel.onConfirm?()
@@ -537,6 +675,127 @@ final class FullScreenBreakView: NSView {
 
     @objc private func exitStrictMode() {
         viewModel.onExitStrictMode?()
+    }
+}
+
+// MARK: - v3.4 统一强弹窗提醒项行（完整内容 + 独立开关）
+
+/// Digest 列表中的一行：图标 + 名称 + 原有标题 + 原有说明 + 状态 + 独立启用开关。
+/// 文案不做截断（wrapping），保证「已启用的提醒项完整、清晰地展示在同一弹窗内」。
+@MainActor
+final class DigestRowView: NSView {
+
+    private let item: StrongPopupDigestItem
+    var onToggle: ((TaskID, Bool) -> Void)?
+
+    private let icon = NSImageView()
+    private let nameLabel = NSTextField(wrappingLabelWithString: "")
+    private let headlineLabel = NSTextField(wrappingLabelWithString: "")
+    private let detailLabel = NSTextField(wrappingLabelWithString: "")
+    private let statusLabel = NSTextField(labelWithString: "")
+    private let toggle = NSButton(checkboxWithTitle: "启用", target: nil, action: nil)
+
+    init(item: StrongPopupDigestItem) {
+        self.item = item
+        super.init(frame: .zero)
+        setupUI()
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setupUI() {
+        wantsLayer = true
+        layer?.cornerRadius = SipTheme.Radius.overlayListRow
+        translatesAutoresizingMaskIntoConstraints = false
+
+        icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
+        icon.setAccessibilityElement(false)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 20).isActive = true
+
+        nameLabel.stringValue = item.name
+        nameLabel.font = SipTheme.Font.bodyMedium
+        nameLabel.maximumNumberOfLines = 0
+        nameLabel.lineBreakMode = .byWordWrapping
+        nameLabel.toolTip = item.name
+
+        headlineLabel.stringValue = item.headline
+        headlineLabel.font = SipTheme.Font.overlayDetail
+        headlineLabel.maximumNumberOfLines = 0
+        headlineLabel.lineBreakMode = .byWordWrapping
+
+        detailLabel.stringValue = item.detail
+        detailLabel.font = SipTheme.Font.overlayHint
+        detailLabel.maximumNumberOfLines = 0
+        detailLabel.lineBreakMode = .byWordWrapping
+        detailLabel.isHidden = item.detail.isEmpty
+
+        statusLabel.stringValue = item.needsAction ? "本次待处理" : "已启用"
+        statusLabel.font = SipTheme.Font.overlayHint
+        statusLabel.setAccessibilityLabel("\(item.name) \(statusLabel.stringValue)")
+
+        toggle.state = item.enabled ? .on : .off
+        toggle.font = SipTheme.Font.overlayHint
+        toggle.target = self
+        toggle.action = #selector(toggleChanged(_:))
+        toggle.setAccessibilityLabel("启用 \(item.name)")
+        toggle.toolTip = "关闭后该提醒项不再出现在强弹窗中"
+        toggle.setContentHuggingPriority(.required, for: .horizontal)
+        toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
+        toggle.translatesAutoresizingMaskIntoConstraints = false
+
+        let textStack = NSStackView(views: [nameLabel, headlineLabel, detailLabel, statusLabel])
+        textStack.orientation = .vertical
+        textStack.alignment = .width
+        textStack.spacing = 2
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        textStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // 与既有聚合列表一致：label 锚定容器宽度 + 低压缩阻力，文字左对齐且完整换行。
+        for label in [nameLabel, headlineLabel, detailLabel, statusLabel] {
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.alignment = .left
+            label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.leadingAnchor.constraint(equalTo: textStack.leadingAnchor).isActive = true
+            label.trailingAnchor.constraint(equalTo: textStack.trailingAnchor).isActive = true
+        }
+
+        let root = NSStackView(views: [icon, textStack, toggle])
+        root.orientation = .horizontal
+        root.alignment = .top
+        root.distribution = .fill
+        root.spacing = SipTheme.Space.s3
+        root.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(root)
+        NSLayoutConstraint.activate([
+            root.topAnchor.constraint(equalTo: topAnchor, constant: SipTheme.Space.overlayListRowPaddingV),
+            root.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -SipTheme.Space.overlayListRowPaddingV),
+            root.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SipTheme.Space.overlayListRowPaddingH),
+            root.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SipTheme.Space.overlayListRowPaddingH)
+        ])
+    }
+
+    func applyColors() {
+        layer?.backgroundColor = SipTheme.Color.overlayListRowFill.cgColor
+        layer?.borderColor = SipTheme.Color.overlayListRowStroke.cgColor
+        layer?.borderWidth = 1
+        icon.contentTintColor = SipTheme.Color.overlayBadgeTint
+        nameLabel.textColor = SipTheme.Color.textOnOverlay
+        headlineLabel.textColor = SipTheme.Color.textOnOverlay
+        detailLabel.textColor = SipTheme.Color.textOnOverlaySecondary
+        statusLabel.textColor = item.needsAction
+            ? SipTheme.Color.overlayBadgeTint
+            : SipTheme.Color.textOnOverlaySecondary
+        toggle.contentTintColor = SipTheme.Color.overlayBadgeTint
+    }
+
+    @objc private func toggleChanged(_ sender: NSButton) {
+        onToggle?(item.taskID, sender.state == .on)
     }
 }
 

@@ -24,6 +24,10 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
         case skip(checkpointID: String?)
         case exitStrictMode
         case dismissFloatingCard
+        /// v3.4：统一强弹窗中逐项启用 / 关闭提醒项（写回 taskConfigs[id].enabled）。
+        case toggleStrongPopupItem(TaskID, Bool)
+        /// v3.4：打开「统一处理提醒」中心（可重新启用已关闭的提醒项）。
+        case openBatchCenter
     }
 
     var onAction: ((Action) -> Void)?
@@ -157,8 +161,16 @@ final class OverlayWindowController: NSObject, OverlayPresenting {
             self.dismissFullScreen(windowID: request.windowID)
         }
         // v2.12 聚合模式：「全部完成」一次回调组内全部检查点，由 AppModel 逐个派发 userLogged。
+        // v3.4 Digest 模式同样使用该回调，由视图按当前可见项计算 ID 集合。
         viewModel.onCompleteAll = { [weak self] checkpointIDs in
             self?.onAction?(.completeAll(checkpointIDs))
+        }
+        // v3.4：逐项开关写回设置；关闭后该提醒项不再出现在强弹窗中。
+        viewModel.onToggleItem = { [weak self] taskID, enabled in
+            self?.onAction?(.toggleStrongPopupItem(taskID, enabled))
+        }
+        viewModel.onOpenBatchCenter = { [weak self] in
+            self?.onAction?(.openBatchCenter)
         }
         viewModel.onSnooze = { [weak self] in
             self?.onAction?(.snooze(request.snoozeMinutes, checkpointID: request.checkpointID))

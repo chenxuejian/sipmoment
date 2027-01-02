@@ -309,6 +309,30 @@ final class AppContainer {
                 case "batch":
                     // v3.1 演示：统一处理提醒强弹窗（一屏集中查看 / 批量选择 / 批量修改 / 统一确认）
                     self.model.openReminderBatchCenter()
+                case "digest":
+                    // v3.4 演示：统一强弹窗 Digest（全部已启用提醒项一屏展示 + 每项独立开关）
+                    let items = self.coordinator.strongPopupDigestItems()
+                    let merged = items.filter(\.needsAction).compactMap { item -> MergedReminderItem? in
+                        guard let id = item.checkpointID else { return nil }
+                        return MergedReminderItem(checkpointID: id,
+                                                  taskID: item.taskID,
+                                                  allowsStrongPopup: true,
+                                                  shouldLogWater: item.taskID == TaskIDs.water,
+                                                  confirmButtonTitle: "已完成，继续工作")
+                    }
+                    self.overlayController.presentFullScreen(FullScreenRequest(
+                        windowID: "debug-digest",
+                        checkpointID: "debug-digest-cp",
+                        taskID: TaskIDs.water,
+                        headline: "该休息了",
+                        detail: "本次提醒已合并为一次弹窗，可逐项关闭不需要的提醒",
+                        countdownSeconds: 8,
+                        unlockableAt: Date().addingTimeInterval(8),
+                        confirmAmountMl: ReminderConstants.quickAddAmounts[0],
+                        snoozeMinutes: 10,
+                        mergedItems: merged,
+                        digestItems: items
+                    ))
                 case "floatingcard":
                     let delivery = Delivery(
                         id: "debug-delivery",
@@ -504,6 +528,24 @@ final class AppContainer {
                 self.model.setStrictMode(false)
             case .dismissFloatingCard:
                 break
+            case .toggleStrongPopupItem(let taskID, let enabled):
+                var candidate = self.settingsStore.settings
+                var config = candidate.reminder.taskConfigs[taskID]
+                    ?? TaskReminderConfig(enabled: enabled, intervalMinutes: 60,
+                                          tier: .guided, strongPopup: false)
+                config.enabled = enabled
+                candidate.reminder.taskConfigs[taskID] = config
+                let name = TaskDisplayCatalog.name(for: taskID)
+                guard self.model.saveSettings(candidate) else {
+                    self.model.showToast("未保存：「\(name)」设置校验未通过")
+                    return
+                }
+                self.model.showToast(enabled
+                    ? "已启用「\(name)」，下次强弹窗会出现"
+                    : "已关闭「\(name)」，不再出现在强弹窗中")
+            case .openBatchCenter:
+                self.overlayController.dismissAllFullScreen()
+                self.model.openReminderBatchCenter()
             }
         }
     }

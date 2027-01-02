@@ -256,8 +256,11 @@ final class ReminderCoordinator {
         // v3.3 全局弹窗档期：无论单项还是合并弹窗，都记录本次全屏弹窗时刻，
         // 任意两次全屏强弹窗之间至少间隔 fullScreenPopupSpacingSeconds（默认 30 分钟）。
         lastFullScreenPopupAt = clock.now
+        // v3.4 统一强弹窗 Digest：把全部已启用提醒项（各带独立开关）注入同一次弹窗，
+        // 触发链路（升级 / 仲裁 / 档期 / 日上限）与原请求内容均保持不变。
+        let enriched = request.withDigestItems(strongPopupDigestItems())
         if let channel = channels.compactMap({ $0 as? FullScreenBreakChannel }).first {
-            channel.presentFullScreen(request)
+            channel.presentFullScreen(enriched)
         }
     }
 
@@ -265,6 +268,46 @@ final class ReminderCoordinator {
         if let channel = channels.compactMap({ $0 as? FullScreenBreakChannel }).first {
             channel.dismissFullScreen(windowID: windowID)
         }
+    }
+
+    // MARK: v3.4 统一强弹窗 Digest（全量提醒项，一次弹窗展示）
+
+    /// 从当前设置 / 状态 / 任务文案构建全部已启用提醒项。
+    /// 文案直接取各任务 `fullScreenCopy`，与原本逐条弹出时的标题、说明完全一致。
+    func strongPopupDigestItems() -> [StrongPopupDigestItem] {
+        let settings = settingsStore.settings
+        let now = clock.now
+        let today = LocalDate(date: now, calendar: calendar)
+        let drank = (try? intake.todayTotal(on: today)) ?? 0
+        let goal = settings.goal.dailyGoalMl
+        let expected = ExpectedIntakeCalculator.expected(at: now, goalMl: goal,
+                                                         schedule: settings.schedule, calendar: calendar)
+        let context = TaskContext(
+            now: now,
+            schedule: settings.schedule,
+            settings: settings,
+            calendar: calendar,
+            drankMl: drank,
+            expectedMl: expected,
+            shortfallMl: ExpectedIntakeCalculator.shortfall(expectedMl: expected, drankMl: drank),
+            isSnoozeResume: false
+        )
+        let checkpoints = stateStore.checkpoints
+        var contents: [StrongPopupDigestContent] = []
+        for task in tasks {
+            // 已启用任务一定有当日检查点；缺失时用占位检查点兜底（文案不依赖其字段）。
+            let cp = checkpoints.first { $0.taskID == task.id }
+                ?? Checkpoint(id: "digest-\(task.id)", taskID: task.id, localDate: today,
+                              at: now, kind: .regular, sequence: 0)
+            guard let copy = task.fullScreenCopy(for: cp, context: context) else { continue }
+            contents.append(StrongPopupDigestContent(taskID: task.id,
+                                                     headline: copy.headline,
+                                                     detail: copy.detail))
+        }
+        return StrongPopupDigest.items(settings: settings,
+                                       contents: contents,
+                                       states: stateStore.states,
+                                       checkpoints: checkpoints)
     }
 
     // MARK: 当日计数器（从事件表恢复，重启后不丢）

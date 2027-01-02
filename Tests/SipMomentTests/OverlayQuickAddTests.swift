@@ -112,6 +112,8 @@ enum OverlayQuickAddTests {
                         case .skip(_): actions.append("skip")
                         case .exitStrictMode: actions.append("exit")
                         case .dismissFloatingCard: actions.append("dismissFloatingCard")
+                        case .toggleStrongPopupItem(let id, let on): actions.append("toggle(\(id),\(on))")
+                        case .openBatchCenter: actions.append("openBatchCenter")
                         }
                     }
                     _ = controller.presentFullScreen(request)
@@ -189,6 +191,8 @@ enum OverlayQuickAddTests {
                         case .skip(_): actions.append("skip")
                         case .exitStrictMode: actions.append("exit")
                         case .dismissFloatingCard: actions.append("dismissFloatingCard")
+                        case .toggleStrongPopupItem(let id, let on): actions.append("toggle(\(id),\(on))")
+                        case .openBatchCenter: actions.append("openBatchCenter")
                         }
                     }
                     _ = controller.presentFullScreen(request)

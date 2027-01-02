@@ -126,6 +126,8 @@ public struct FullScreenRequest: Equatable, Sendable {
     public let quickAddMlOptions: [Int]
     /// v2.12：聚合列表条目（非空时全屏展示聚合列表 + 「全部完成」主按钮）
     public let mergedItems: [MergedReminderItem]
+    /// v3.4：统一强弹窗 Digest——一次弹窗内展示的全部已启用提醒项（各带独立启用开关）。
+    public let digestItems: [StrongPopupDigestItem]
 
     public init(windowID: WindowID,
                 checkpointID: String,
@@ -142,7 +144,8 @@ public struct FullScreenRequest: Equatable, Sendable {
                 allowsExitStrictMode: Bool = true,
                 shouldLogWater: Bool = true,
                 quickAddMlOptions: [Int] = [],
-                mergedItems: [MergedReminderItem] = []) {
+                mergedItems: [MergedReminderItem] = [],
+                digestItems: [StrongPopupDigestItem] = []) {
         self.windowID = windowID
         self.checkpointID = checkpointID
         self.taskID = taskID
@@ -159,6 +162,7 @@ public struct FullScreenRequest: Equatable, Sendable {
         self.shouldLogWater = shouldLogWater
         self.quickAddMlOptions = quickAddMlOptions
         self.mergedItems = mergedItems
+        self.digestItems = digestItems
     }
 
     /// 实际生效的全屏快捷饮水档位：喝水任务即使构造时未显式传值也回退到统一三档。
@@ -170,9 +174,40 @@ public struct FullScreenRequest: Equatable, Sendable {
     /// v2.12：是否为聚合列表模式（合并了多个提醒）。
     public var isMerged: Bool { !mergedItems.isEmpty }
 
+    /// v3.4：是否为统一强弹窗 Digest 模式（一屏展示全部已启用提醒项）。
+    public var isDigest: Bool { !digestItems.isEmpty }
+
+    /// v3.4：Digest 摘要文案（如「共 4 项提醒 · 2 项待处理」）。
+    public var digestSummaryText: String? {
+        isDigest ? StrongPopupDigest.summary(digestItems) : nil
+    }
+
     /// v2.12：聚合列表顶部摘要文案（如「3 项待办」）。
     public var mergedSummaryText: String? {
         isMerged ? "\(mergedItems.count) 项待办" : nil
+    }
+
+    /// v3.4：返回一个带 Digest 列表的新请求（原请求内容与触发逻辑相关字段逐字保留）。
+    public func withDigestItems(_ items: [StrongPopupDigestItem]) -> FullScreenRequest {
+        FullScreenRequest(
+            windowID: windowID,
+            checkpointID: checkpointID,
+            taskID: taskID,
+            headline: headline,
+            detail: detail,
+            countdownSeconds: countdownSeconds,
+            unlockableAt: unlockableAt,
+            confirmAmountMl: confirmAmountMl,
+            snoozeMinutes: snoozeMinutes,
+            confirmButtonTitle: confirmButtonTitle,
+            snoozeButtonTitle: snoozeButtonTitle,
+            allowsLongPressSkip: allowsLongPressSkip,
+            allowsExitStrictMode: allowsExitStrictMode,
+            shouldLogWater: shouldLogWater,
+            quickAddMlOptions: quickAddMlOptions,
+            mergedItems: mergedItems,
+            digestItems: items
+        )
     }
 
     /// v2.12：聚合列表主按钮文案（饮水项保留三档独立记录，其余走「全部完成」）。
