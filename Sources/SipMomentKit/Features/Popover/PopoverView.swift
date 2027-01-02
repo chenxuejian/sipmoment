@@ -20,6 +20,8 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
     // 进度环
     private let ringView = ProgressRingView(frame: .zero)
     // 关键数字
+    /// 关键数字卡片层（updateLayerColors 时同步深浅色）。
+    private weak var summaryCardLayer: CALayer?
     private let drankValueLabel = NSTextField(labelWithString: "")
     private let goalValueLabel = NSTextField(labelWithString: "")
     private let shortfallValueLabel = NSTextField(labelWithString: "")
@@ -111,15 +113,15 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         let rootStack = NSStackView()
         rootStack.orientation = .vertical
         rootStack.alignment = .centerX
-        rootStack.spacing = SipTheme.Space.s3
+        rootStack.spacing = SipTheme.Space.s4
         rootStack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(rootStack)
 
         NSLayoutConstraint.activate([
-            rootStack.topAnchor.constraint(equalTo: view.topAnchor, constant: SipTheme.Space.page),
-            rootStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -SipTheme.Space.page),
-            rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: SipTheme.Space.page),
-            rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -SipTheme.Space.page),
+            rootStack.topAnchor.constraint(equalTo: view.topAnchor, constant: SipTheme.Space.s5),
+            rootStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -SipTheme.Space.s4),
+            rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: SipTheme.Space.s5),
+            rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -SipTheme.Space.s5),
         ])
 
         // 1) 顶部：标题 + 外观主题切换 + 日期
@@ -178,16 +180,29 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         expectedLabel.alignment = .center
         expectedLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        // 关键数字区：卡片承载（与页面背景形成层级），数字与说明间距收紧
         let summarySection = NSStackView()
         summarySection.orientation = .vertical
         summarySection.alignment = .centerX
-        summarySection.spacing = 2
+        summarySection.spacing = SipTheme.Space.s2
         summarySection.translatesAutoresizingMaskIntoConstraints = false
+        summarySection.wantsLayer = true
+        summarySection.layer?.cornerRadius = SipTheme.Radius.lg
+        summarySection.layer?.borderWidth = 1
+        summaryCardLayer = summarySection.layer
         summarySection.addArrangedSubview(statsRow)
         summarySection.addArrangedSubview(expectedLabel)
         rootStack.addArrangedSubview(summarySection)
         summarySection.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
-        statsRow.widthAnchor.constraint(equalTo: summarySection.widthAnchor).isActive = true
+        // 卡片内边距：数字行与说明文字左右各留 16，垂直方向用 padding 约束撑开卡片
+        NSLayoutConstraint.activate([
+            statsRow.leadingAnchor.constraint(equalTo: summarySection.leadingAnchor, constant: SipTheme.Space.s4),
+            statsRow.trailingAnchor.constraint(equalTo: summarySection.trailingAnchor, constant: -SipTheme.Space.s4),
+            expectedLabel.leadingAnchor.constraint(equalTo: summarySection.leadingAnchor, constant: SipTheme.Space.s4),
+            expectedLabel.trailingAnchor.constraint(equalTo: summarySection.trailingAnchor, constant: -SipTheme.Space.s4),
+            summarySection.topAnchor.constraint(equalTo: statsRow.topAnchor, constant: -SipTheme.Space.s4),
+            summarySection.bottomAnchor.constraint(equalTo: expectedLabel.bottomAnchor, constant: SipTheme.Space.s4),
+        ])
 
         // 4) 下次提醒 / 暂停状态文案
         nextReminderLabel.font = SipTheme.Font.subhead
@@ -406,7 +421,8 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
 
     private func setupEntriesList() {
         entriesContainer.wantsLayer = true
-        entriesContainer.layer?.cornerRadius = SipTheme.Radius.sm
+        entriesContainer.layer?.cornerRadius = SipTheme.Radius.md
+        entriesContainer.layer?.borderWidth = 1
         entriesContainer.translatesAutoresizingMaskIntoConstraints = false
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("entry"))
@@ -488,7 +504,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
     }
 
     private func makeStatCell(value: NSTextField, caption: NSTextField) -> NSStackView {
-        value.font = SipTheme.Font.number(16, weight: .semibold)
+        value.font = SipTheme.Font.number(18, weight: .semibold)
         value.textColor = SipTheme.Color.textPrimary
         value.alignment = .center
         value.lineBreakMode = .byTruncatingTail
@@ -525,7 +541,10 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
             view.layer?.backgroundColor = SipTheme.Color.surfaceWindow.cgColor
             countdownSection.applyColors()
+            summaryCardLayer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
+            summaryCardLayer?.borderColor = SipTheme.Color.separatorStrong.cgColor
             entriesContainer.layer?.backgroundColor = SipTheme.Color.surfaceCard.cgColor
+            entriesContainer.layer?.borderColor = SipTheme.Color.separatorStrong.cgColor
             bannerView.layer?.backgroundColor = SipTheme.Color.warning.withAlphaComponent(0.14).cgColor
             bannerView.layer?.borderColor = SipTheme.Color.warning.withAlphaComponent(0.35).cgColor
             footerDivider.layer?.backgroundColor = SipTheme.Color.separator.cgColor
@@ -603,6 +622,7 @@ final class PopoverView: NSViewController, NSTableViewDataSource, NSTableViewDel
         let day = snapshot.localDate
         let weekday = day.weekday(in: Calendar.sipMoment)
         let weekdayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        // weekday 为 1=周日 … 7=周六（Foundation 口径），名称表以「周日」开头，直接索引
         let index = min(max(weekday - 1, 0), 6)
         dateLabel.stringValue = "\(day.month)月\(day.day)日 \(weekdayNames[index])"
 

@@ -19,6 +19,8 @@
 - **12 类健康提醒**：A 级强弹窗（喝水 / 护眼远眺 / 久坐起身，默认开启）、B 级引导弹窗（拉伸、颈肩姿势、呼吸放松、微休息、**提肛运动 / 盆底肌**，默认关闭）、C 级温和提示（番茄钟、作息睡前、屏幕使用时间、户外光照，默认关闭），每类均可独立开关、设置间隔与提醒方式（单条「全屏强弹窗」开关）
 - **全屏遮罩强提醒**：默认只开 3 类（喝水 / 护眼 / 起身），每条提醒可独立开启或关闭「全屏强弹窗」（例如把「提肛运动」设为全屏强弹窗）；开启后到点先发系统通知、未响应再升级为全屏，未开启时使用默认提醒方式（系统通知 / 悬浮卡）。全屏渲染按 `request.taskID` 适配全部 12 类提醒（类别徽章 + 任务自身文案；喝水走 30/50/100 ml 三档按钮，其余任务走「已完成，继续工作」）。调度层按任务独立计算最小间隔（20–45 分钟）并做公平轮转：多条同时到期时最久未弹全屏的任务优先，已有全屏展示时不抢占，避免喝水提醒长期独占强弹窗。10 秒倒计时解锁、一键记录 / 完成、长按跳过；居中卡片式大字号布局（类别徽章 → 52pt 主标题 → 22pt 说明 → 96pt 倒计时 + 解锁进度条 → 主次按钮 → 长按跳过），层级清晰、美观大气
 - **融合多提醒（v2.12）**：合并时间窗口内到期的多条强弹窗提醒自动合并为一次「聚合全屏列表」展示（顶部「N 项待办」摘要 + 逐项完成），避免每隔几分钟弹一次全屏打断深度工作；合并规则可配置——合并时间窗口（30–120 分钟）、单次最多合并条数（2–5 条）、合并最小间隔（15–60 分钟，间隔内不重复弹聚合全屏）；组内超量项不丢弃、走独立通道，重要提醒不被遗漏
+- **提醒模式切换（v3.5）**：设置页「提醒」Tab 提供「单独提醒 / 汇总弹窗提醒」分段选择。单独提醒模式下每个事项到点各自触发提醒（保持 v3.4 前的合并窗口语义）；汇总弹窗提醒模式下，升级全屏时把全部待处理事项集中到同一个弹窗，逐项呈现标题、内容与操作按钮（喝水三档记录、逐项开关、「全部完成」统一确认）。设置随 AppSettings 持久化，旧版 JSON 缺省回落「单独提醒」，导出/导入向后兼容
+- **强弹窗视觉重构（v3.5.1，Apple 风格）**：强弹窗整体视觉对齐 apple.com 官网——简洁克制、留白充分、圆角阴影自然。新增 `SurfaceButton`（primary 品牌色胶囊 / secondary 浅灰描边胶囊，悬停渐变 + 主按钮品牌色柔光投影）与 `TextActionButton`（管理提醒项 / 退出严格模式：品牌色文字、悬停浅底）两个组件；Digest 行状态标签升级为品牌色/中性胶囊，悬停底色与描边 0.12s 渐变动效；入场动效收敛为 0.30s ease-out 上浮 20pt；倒计时锁定期间解锁提示呼吸动效（0.55 最低透明度、1.4s 往复、解锁/离窗即停）；全部色值/间距/圆角/动效经 SipTheme 令牌统一管理，尊重系统「减少动态效果」
 - **统一强弹窗 Digest（v3.4）**：任意一次全屏强弹窗都把当前**全部已启用提醒项合并到同一个弹窗**一次性展示，不再逐条弹出。列表按设置页顺序完整显示每项的原有标题、说明与状态，每项带独立「启用」开关——关闭即时移出弹窗并落库到设置，不再出现在后续强弹窗、也不参与「全部完成」；「管理提醒项」可随时重新启用。文案与触发链路（检查点 → 通知 → 升级 → 静默 → 合并/公平仲裁 → 全局弹窗档期 → 全屏）不变，喝水三档快捷记录与统一完成按钮保留
 - **专注优先策略（v3.0，可选开关，默认关闭）**：在保留既有提醒引擎的前提下加入「集中调度 + 分级路由」。为每条提醒提供 T0 仅记录 / T1 菜单栏角标 / T2 系统通知 / T3 全屏强弹窗四级投递通道，并引入全局注意力预算（全屏每日上限默认 3 次、全局冷却默认 60 分钟；通知每日上限默认 12 次、最小间隔默认 15 分钟），超预算自动降级为角标并记录 `focusBudget` 事件；支持按星期的定时免打扰窗口（hard 全部静默 / soft 仅屏蔽全屏，内置午间 12:00–13:30 预设）；支持限时专注会话（默认 50 分钟，到点自动结束并发送「期间 N 条提醒已静默」摘要）；内置 3 套策略预设（专注优先 / 均衡 / 严格自律），设置页新增「专注与免打扰」卡片，主面板专注按钮显示剩余分钟数
 - **一键静默与自动抑制**：支持静默 2 小时 / 恢复；会议白名单、专注会话 / 专注类应用前台、空闲、午休、睡眠锁屏、达标后自动抑制
@@ -149,7 +151,7 @@ swift build --disable-sandbox
 .build/debug/SipMomentTests
 ```
 
-当前 **469 个用例 / 42 个测试套件全部通过**：
+当前 **474 个用例 / 43 个测试套件全部通过**：
 
 | 套件 | 覆盖范围 | 用例数 |
 |------|----------|--------|
@@ -195,6 +197,8 @@ swift build --disable-sandbox
 | StrongPopupQuota | 强弹窗每日配额 v3.2：正式环境 8 次/日（聚合弹窗按弹窗去重）/ 开发预览测试不计入配额 / 限频规则仍生效 | 8 |
 | PopupSpacing | 全局弹窗档期 v3.3：单项弹窗也占档 / 档期内升级顺延 / 候选跨响应窗口保活 / 档期结束合并展示 / 缓冲期后有界 missed | 6 |
 | StrongPopupDigest | 统一强弹窗 Digest v3.4：全部已启用项一次弹窗 / 原有标题说明逐字保留 / 每行独立开关与即时过滤 / 开关持久化 / 统一完成排除关闭项 / 管理提醒项入口 / 列表高度自适应 | 10 |
+| ReminderStateMachine（v3.5 增补） | 提醒模式：digest 模式超窗提醒集中为一组 / individual 模式合并关闭时只升级触发项 | 2 |
+| RecoveryScheduling | 调度恢复：暂停到点自动恢复 / 提前 60 秒预告排期（开/关） | 3 |
 
 > 所有持久化测试均在 `FileManager.default.temporaryDirectory` 下的独立临时目录中运行，不触碰真实用户数据。
 
@@ -339,6 +343,16 @@ bash scripts/ui-snapshot.sh --no-shot # 仅存活检查，不截屏
 - **调试入口**：`SIPMOMENT_DEBUG_OPEN=digest`（配合 `SIPMOMENT_DATA_DIR`/`SIPMOMENT_DEBUG_SKIP_ONBOARDING=1` 隔离真实数据）。截图见 `artifacts/walkthrough-v3.4/`。
 - **测试**：新增 `StrongPopupDigest` 套件（10 个用例），覆盖目录顺序与原文保留、needsAction/checkpointID 推导、关闭项排除与重新启用恢复、`visibleItems/summary`、`completionCheckpointIDs` 去重与排除、`withDigestItems` 逐字保留触发字段、UI 一屏渲染全部项且每行独立开关且布局无歧义、列表高度自适应与 420pt 封顶、关闭行即时移除 + 派发持久化动作 + 统一完成排除、管理提醒项入口；全量 469 个测试通过，零网络校验 ALL PASS，release universal 覆盖安装并真机走查（AX 3 个独立开关 → 关闭护眼后剩 2 个，DB 确认 `eyeRest enabled=False`）。
 
+### 强弹窗视觉重构：Apple 风格打磨（v3.5.1）
+
+- **目标**：在不改变强提醒、必须处理核心语义（倒计时解锁、长按跳过、逐项开关、全部完成）的前提下，把强弹窗视觉对齐 apple.com 官网风格——简洁克制、排版精致、留白充分、圆角与阴影自然、字体层级清晰。
+- **组件层**：`Components.swift` 新增两个可复用按钮组件。`SurfaceButton`（primary/secondary 两种样式）自绘胶囊按钮：`wantsUpdateLayer` + `updateLayer` 按悬停态取色，primary 悬停铺品牌色柔光投影（`Shadow.overlayButtonGlow`，alpha 0.25、radius 12、yOffset -2），禁用态 alpha 0.45；`TextActionButton` 无边框品牌色文字按钮，悬停铺 `overlayTextButtonHover` 浅底。两者均支持 0.12s ease-out 悬停渐变，尊重 `Motion.duration()`（reduceMotion 时直接落位）。
+- **令牌层**：`Theme.swift` 新增 5 组令牌——次级按钮底色 `overlaySecondaryFill`（0xEDEDF0/0x303034）与描边 `overlaySecondaryStroke`、文字按钮悬停底 `overlayTextButtonHover`、徽章/胶囊内边距（`overlayPillPaddingV/H`、`overlayBadgePaddingV/H`、`overlayBadgeIconSize`）、徽章圆角 `Radius.overlayBadge`、入场动效时长 `Motion.overlayEntrance`（0.30s）与 `Motion.easeOut` 曲线。全部 UI 代码不再出现裸值。
+- **动效层**：入场动效收敛为 0.30s ease-out 上浮 20pt（原 0.32s 上浮 16pt）；Digest 行悬停底色/描边 0.12s CABasicAnimation 渐变（`applyLayerColor(_:to:keyPath:animated:)` 显式指定 keyPath，不做猜测）；倒计时锁定期间解锁提示呼吸动效（opacity 1.0→0.55、1.4s autoreverse 无限循环，解锁或离开窗口即停，reduceMotion 跳过）。
+- **Digest 行**：状态标签升级为胶囊（`statusPill`：待处理 = 品牌色浅底 + 主色文字，已启用 = 中性底 + 次要文字），仅锚定 textStack 不拉伸全宽；行悬停时底色轻微提亮（品牌色 6%/10% 叠加）+ 描边品牌色 30%/40%。
+- **测试红线**：digest 行高公式 `132×项数 + 8×间距 + 8` 封顶 420 不动；按钮标题（「全部完成」「管理提醒项」「+30 ml」等）、tag、accessibilityLabel 前缀「启用 」、摘要文案格式、`hasAmbiguousLayout == false` 全部保留。
+- **验证**：全量 474 个测试通过（469 基线 + v3.5 新增 RecoveryScheduling 3 个 + ReminderStateMachine 增补 2 个），零网络校验 ALL PASS，release universal 覆盖安装并真机走查（`SIPMOMENT_DEBUG_OPEN=digest` 隔离目录：3 项 Digest 列表渲染、状态胶囊、悬停高亮、倒计时锁定呼吸提示、解锁后三档 + 全部完成 + 稍后按钮区均正常）。
+
 ## 隐私
 
 - **零网络**：应用自身不发送任何网络请求
@@ -372,7 +386,7 @@ SipMoment/
 │   │   └── Overlay/            # OverlayWindowController, OverlayModels, OverlayControls, OverlayViews
 │   ├── Services/               # ProgressService, ReminderEngine, ReminderCoordinator, ReminderCountdownService 等
 │   └── Infrastructure/         # SQLite 持久化、通知、系统监控、导入导出
-├── Tests/SipMomentTests/       # 轻量测试运行器 + 42 个套件（469 用例）
+├── Tests/SipMomentTests/       # 轻量测试运行器 + 43 个套件（474 用例）
 ├── Resources/                  # Info.plist, AppIcon.icns, privacy.html, meeting_whitelist.json, donate/（收款码）
 ├── docs/                       # UI-DESIGN-SPEC.md（界面设计规范）, screenshots/（README 界面截图）
 ├── scripts/                    # build-app.sh, assert-no-network.sh, ui-snapshot.sh

@@ -159,6 +159,144 @@ final class SipPillView: NSView {
     }
 }
 
+// MARK: - 分段选择器（提醒模式等二选一设置）
+
+/// 苹果原生分段控制器风格的二选一控件：两个等宽选项按钮，选中项品牌色浅底 + 主色文字。
+/// 用于「提醒模式」这类语义直观、选项固定的设置，比下拉更易理解。
+@MainActor
+final class SipSegmentedControl: NSView {
+
+    /// 选中项变化回调（参数为选中项的 rawValue）。
+    var onSelect: ((String) -> Void)?
+
+    private let options: [(title: String, value: String)]
+    private var buttons: [NSButton] = []
+    private var selectedValue: String
+
+    init(options: [(title: String, value: String)], selected: String) {
+        self.options = options
+        self.selectedValue = selected
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = SipTheme.Radius.md
+        layer?.borderWidth = 1
+
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.distribution = .fillEqually
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        for (index, option) in options.enumerated() {
+            let button = NSButton(title: option.title, target: self, action: #selector(segmentClicked(_:)))
+            button.tag = index
+            button.bezelStyle = .rounded
+            button.setAccessibilityLabel(option.title)
+            button.setAccessibilityValue(selected == option.value ? "已选中" : "未选中")
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.contentTintColor = selected == option.value
+                ? SipTheme.Color.brand
+                : SipTheme.Color.textSecondary
+            buttons.append(button)
+            stack.addArrangedSubview(button)
+        }
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 3),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
+        ])
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// 外部同步选中态（设置页 reload 时用）。
+    func select(value: String) {
+        selectedValue = value
+        for (index, button) in buttons.enumerated() {
+            let isSelected = options[index].value == value
+            button.contentTintColor = isSelected
+                ? SipTheme.Color.brand
+                : SipTheme.Color.textSecondary
+            button.setAccessibilityValue(isSelected ? "已选中" : "未选中")
+        }
+        applyColors()
+    }
+
+    @objc private func segmentClicked(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < options.count else { return }
+        let value = options[sender.tag].value
+        guard value != selectedValue else { return }
+        select(value: value)
+        onSelect?(value)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = SipTheme.Color.surfaceSunken.cgColor
+            layer?.borderColor = SipTheme.Color.separatorStrong.cgColor
+        }
+    }
+}
+
+// MARK: - 悬停反馈（列表行 / 卡片）
+
+/// 为普通 NSView 增加鼠标悬停高亮反馈：进入时铺一层品牌色浅底，离开时还原。
+/// 用于「今日记录」「倒计时行」等可交互列表行的即视反馈。
+@MainActor
+final class SipHoverHighlight: NSView {
+
+    private var isHovered = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = hoverTrackingArea {
+            removeTrackingArea(area)
+        }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.mouseEnteredAndExited, .activeAlways],
+                                  owner: self, userInfo: nil)
+        hoverTrackingArea = area
+        addTrackingArea(area)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard isHovered else { return }
+        SipTheme.Color.hoverFill.setFill()
+        bounds.fill()
+    }
+}
+
 // MARK: - 分组标题
 
 @MainActor
@@ -336,5 +474,174 @@ final class SipDisclosureView: NSView {
         super.viewDidChangeEffectiveAppearance()
         chevronView.contentTintColor = SipTheme.Color.brand
         titleLabel.textColor = SipTheme.Color.brand
+    }
+}
+
+// MARK: - 强弹窗自绘按钮（v3.5 Apple 风格视觉重构）
+
+/// 强弹窗专用自绘按钮：胶囊圆角 + 悬停/禁用反馈 + 克制动效。
+///
+/// 设计要点（对齐 apple.com 官网按钮质感）：
+/// - `.primary`：品牌色填充 + 白字，悬停轻微加深；
+/// - `.secondary`：浅灰底 + 深灰描边 + 主文字色，悬停加深一档；
+/// - 悬停反馈走 `NSAnimationContext`（0.12s easeOut），禁用态整体降到 45% 不透明度；
+/// - 全部颜色来自 `SipTheme`，禁止裸值。
+@MainActor
+final class SurfaceButton: NSButton {
+
+    enum SurfaceStyle {
+        case primary
+        case secondary
+    }
+
+    private let style: SurfaceStyle
+    private var isHovered = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    init(title: String, style: SurfaceStyle, target: AnyObject?, action: Selector?) {
+        self.style = style
+        super.init(frame: .zero)
+        self.title = title
+        self.target = target
+        self.action = action
+        isBordered = false
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+        font = SipTheme.Font.overlayButton
+        setAccessibilityLabel(title)
+        applyState(animated: false)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        guard let layer = layer else { return }
+        let fill: NSColor
+        let text: NSColor
+        switch style {
+        case .primary:
+            fill = isHovered ? SipTheme.Color.brandPressed : SipTheme.Color.brand
+            text = SipTheme.Color.textOnBrand
+        case .secondary:
+            fill = isHovered
+                ? SipTheme.Color.soft(SipTheme.Color.brand, light: 0.10, dark: 0.16)
+                : SipTheme.Color.overlaySecondaryFill
+            text = SipTheme.Color.textOnOverlay
+        }
+        layer.backgroundColor = fill.cgColor
+        layer.cornerRadius = bounds.height / 2
+        layer.borderWidth = style == .secondary ? 1 : 0
+        layer.borderColor = (style == .secondary ? SipTheme.Color.overlaySecondaryStroke : .clear).cgColor
+        contentTintColor = text
+        // 悬停时轻微上浮投影（仅 primary，Apple 主按钮质感）
+        if style == .primary, isHovered {
+            SipTheme.Shadow.apply(SipTheme.Shadow.overlayButtonGlow, to: layer)
+        } else {
+            layer.shadowOpacity = 0
+        }
+        alphaValue = isEnabled ? 1.0 : 0.45
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = hoverTrackingArea { removeTrackingArea(area) }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.mouseEnteredAndExited, .activeAlways],
+                                  owner: self, userInfo: nil)
+        hoverTrackingArea = area
+        addTrackingArea(area)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled else { return }
+        isHovered = true
+        applyState(animated: true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard isEnabled else { return }
+        isHovered = false
+        applyState(animated: true)
+    }
+
+    /// 悬停/禁用状态切换时重绘（含动画）。
+    private func applyState(animated: Bool) {
+        guard animated, SipTheme.Motion.duration(SipTheme.Motion.fast) > 0 else {
+            needsDisplay = true
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = SipTheme.Motion.fast
+            context.timingFunction = SipTheme.Motion.easeOut
+            self.animator().alphaValue = isEnabled ? 1.0 : 0.45
+        }
+        needsDisplay = true
+    }
+}
+
+/// 强弹窗文字操作按钮（管理提醒项 / 退出严格模式）：无边框、品牌色文字、悬停铺浅底。
+@MainActor
+final class TextActionButton: NSButton {
+
+    private var isHovered = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    init(title: String, target: AnyObject?, action: Selector?) {
+        super.init(frame: .zero)
+        self.title = title
+        self.target = target
+        self.action = action
+        isBordered = false
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+        font = SipTheme.Font.overlayHint
+        contentTintColor = SipTheme.Color.brand
+        setAccessibilityLabel(title)
+        layer?.cornerRadius = SipTheme.Radius.sm
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = hoverTrackingArea { removeTrackingArea(area) }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.mouseEnteredAndExited, .activeAlways],
+                                  owner: self, userInfo: nil)
+        hoverTrackingArea = area
+        addTrackingArea(area)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        applyHover()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        applyHover()
+    }
+
+    private func applyHover() {
+        guard let layer = layer else { return }
+        let duration = SipTheme.Motion.duration(SipTheme.Motion.fast)
+        let target = isHovered ? SipTheme.Color.overlayTextButtonHover : NSColor.clear
+        guard duration > 0 else {
+            layer.backgroundColor = target.cgColor
+            return
+        }
+        let animation = CABasicAnimation(keyPath: "backgroundColor")
+        animation.fromValue = layer.backgroundColor
+        animation.toValue = target.cgColor
+        animation.duration = duration
+        animation.timingFunction = SipTheme.Motion.easeOut
+        layer.backgroundColor = target.cgColor
+        layer.add(animation, forKey: "backgroundColor")
     }
 }

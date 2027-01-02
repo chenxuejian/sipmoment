@@ -67,7 +67,7 @@ SipMoment 饮刻 — macOS 菜单栏饮水提醒应用。本文档诚实列出�
 |---|---|---|---|
 | 1 | 合并提醒（±90s 窗口） | ✅ | `MergePlanner` 核心逻辑完整 |
 | 2 | 悬浮倒计时卡片 | ✅ | AppKit stub，功能逻辑完整 |
-| 3 | 提前 60 秒预告 | ✅ | 状态机支持 `preNotice` |
+| 3 | 提前 60 秒预告 | ✅ | 状态机支持 `preNotice`；引擎按 `preNoticeEnabled` 排提前 60 秒唤醒（v3.4.1 修复：此前事件无人发出） |
 | 4 | 引导向导（首次设置） | ⚠️ | AppKit stub |
 | 5 | 登录时启动 | ✅ | `LaunchAtLoginService` 已实现 |
 | 6 | 护眼提醒 | ⚠️ | 接口已定义，默认关闭，未完整实现 |
@@ -155,6 +155,16 @@ SipMoment 饮刻 — macOS 菜单栏饮水提醒应用。本文档诚实列出�
 **理由**：
 1. 午休是硬静默区间（架构决策明确）
 2. 保持进度公平性（用户不应因午休而落后）
+
+### T6: 强弹窗按钮自绘组件（v3.5.1）
+
+**决策**：强弹窗的确认/稍后/快捷按钮不用系统 `NSButton` 默认外观，改用自绘 `SurfaceButton`（胶囊）与 `TextActionButton`（文字按钮），全部色值/间距/圆角/动效走 `SipTheme` 令牌。
+
+**理由**：
+1. 系统按钮无法实现 Apple 官网风格的胶囊 + 悬停渐变 + 品牌色柔光投影
+2. 自绘组件把视觉规则收敛到一处，避免各按钮各写各的裸值
+3. 悬停动效用 `CABasicAnimation` 显式 keyPath（backgroundColor/borderColor），不依赖 `layer.animate` 内嵌 `NSAnimationContext` 的不可靠组合
+4. 呼吸/悬停动效统一经 `Motion.duration()` 尊重系统「减少动态效果」
 
 ---
 

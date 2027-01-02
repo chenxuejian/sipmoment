@@ -18,6 +18,8 @@ enum SipTheme {
         static let brand = dynamic(light: 0x1F7AEC, dark: 0x4D9BFF)
         static let brandHover = dynamic(light: 0x1A6CD4, dark: 0x66A9FF)
         static let brandPressed = dynamic(light: 0x155BB5, dark: 0x3A87E8)
+        /// 通用悬停高亮（列表行 / 卡片 hover 反馈）。
+        static let hoverFill = dynamicAlpha(light: (0x000000, 0.045), dark: (0xFFFFFF, 0.07))
         /// 品牌色浅底（pill、选中行背景）。
         static let brandSoft = NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -79,6 +81,12 @@ enum SipTheme {
         static let overlayListRowFill = dynamic(light: 0xF5F5F7, dark: 0x26262A)
         /// v2.12.1 聚合列表行描边（与卡片描边同族，弱一层）。
         static let overlayListRowStroke = dynamicAlpha(light: (0x000000, 0.05), dark: (0xFFFFFF, 0.08))
+        /// v3.5 次级操作按钮底色（稍后按钮等：比列表行底色更浅一档，Apple 官网次级按钮质感）。
+        static let overlaySecondaryFill = dynamic(light: 0xEDEDF0, dark: 0x303034)
+        /// v3.5 次级操作按钮描边（浅灰描边，与苹果次级按钮一致）。
+        static let overlaySecondaryStroke = dynamicAlpha(light: (0x000000, 0.10), dark: (0xFFFFFF, 0.16))
+        /// v3.5 文字操作按钮悬停底（管理提醒项 / 退出严格模式：悬停时铺一层浅底）。
+        static let overlayTextButtonHover = dynamicAlpha(light: (0x000000, 0.05), dark: (0xFFFFFF, 0.10))
 
         // MARK: 线条与描边
 
@@ -258,10 +266,22 @@ enum SipTheme {
         static let overlayListRowPaddingH: CGFloat = 14
         static let overlayListRowGap: CGFloat = 8
         static let overlayListTopGap: CGFloat = 12
+        /// v3.5 摘要胶囊内边距（与 Apple pill 比例一致：上下 6、左右 16）。
+        static let overlayPillPaddingV: CGFloat = 6
+        static let overlayPillPaddingH: CGFloat = 16
+        /// v3.5 类别徽章内边距（与摘要胶囊同族）。
+        static let overlayBadgePaddingV: CGFloat = 6
+        static let overlayBadgePaddingH: CGFloat = 14
+        /// v3.5 徽章图标尺寸。
+        static let overlayBadgeIconSize: CGFloat = 18
         /// 页面内边距。
         static let page: CGFloat = 16
         /// 卡片内边距。
         static let card: CGFloat = 20
+        /// 分组卡片之间的纵向间距（页面级呼吸感）。
+        static let sectionGap: CGFloat = 16
+        /// 表单行之间的纵向间距。
+        static let formRowGap: CGFloat = 10
     }
 
     // MARK: - 圆角
@@ -274,6 +294,8 @@ enum SipTheme {
         static let overlayCard: CGFloat = 28
         /// v2.12.1 聚合列表行圆角（与卡片 28 圆角保持比例）。
         static let overlayListRow: CGFloat = 12
+        /// v3.5 类别徽章圆角（胶囊形，与摘要 pill 同族）。
+        static let overlayBadge: CGFloat = 999
         static let pill: CGFloat = 999
     }
 
@@ -290,6 +312,8 @@ enum SipTheme {
         static let float = Spec(color: NSColor.black.withAlphaComponent(0.18), radius: 24, yOffset: -8)
         static let overlay = Spec(color: NSColor.black.withAlphaComponent(0.35), radius: 40, yOffset: -12)
         static let overlayCard = Spec(color: NSColor.black.withAlphaComponent(0.16), radius: 32, yOffset: -12)
+        /// v3.5 强弹窗主按钮悬停投影（品牌色柔和扩散，Apple 主按钮质感）。
+        static let overlayButtonGlow = Spec(color: NSColor(hex: 0x1F7AEC, alpha: 0.25), radius: 12, yOffset: -2)
 
         /// 深色模式下阴影减弱 40%。
         static func resolved(_ spec: Spec, isDark: Bool) -> Spec {
@@ -314,10 +338,17 @@ enum SipTheme {
         static let fast: TimeInterval = 0.12
         static let base: TimeInterval = 0.20
         static let slow: TimeInterval = 0.32
+        /// v3.5 强弹窗入场动效时长（克制、不过度表演）。
+        static let overlayEntrance: TimeInterval = 0.30
 
         /// 系统开启「减少动效」时返回 0，否则返回原时长。
         static func duration(_ seconds: TimeInterval) -> TimeInterval {
             Accessibility.reduceMotion ? 0 : seconds
+        }
+
+        /// 克制的缓出曲线（impeccable 反模式清单：拒绝夸张弹跳，推荐 ease-out 类曲线）。
+        static var easeOut: CAMediaTimingFunction {
+            CAMediaTimingFunction(name: .easeOut)
         }
     }
 

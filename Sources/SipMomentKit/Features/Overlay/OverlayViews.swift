@@ -49,18 +49,20 @@ final class FullScreenBreakView: NSView {
     private let digestStack = NSStackView()
     private var digestRows: [TaskID: DigestRowView] = [:]
     private let digestFeedbackLabel = NSTextField(wrappingLabelWithString: "")
-    private let manageItemsButton = NSButton(title: "管理提醒项", target: nil, action: nil)
+    private let manageItemsButton = TextActionButton(title: "管理提醒项", target: nil, action: nil)
     private let dividerView = NSView()
     private let countdownProgress = OverlayProgressBar()
     private let headlineLabel = NSTextField(wrappingLabelWithString: "")
     private let detailLabel = NSTextField(wrappingLabelWithString: "")
     private let countdownLabel = NSTextField(labelWithString: "")
     private let unlockHintLabel = NSTextField(labelWithString: "")
-    private let confirmButton = NSButton(title: "", target: nil, action: nil)
+    private let confirmButton = SurfaceButton(title: "", style: .primary, target: nil, action: nil)
     private var quickAddButtons: [NSButton] = []
-    private let snoozeButton = NSButton(title: "", target: nil, action: nil)
+    private let snoozeButton = SurfaceButton(title: "", style: .secondary, target: nil, action: nil)
     private let longPressControl = LongPressSkipControl()
-    private let exitButton = NSButton(title: "退出严格模式", target: nil, action: nil)
+    private let exitButton = TextActionButton(title: "退出严格模式", target: nil, action: nil)
+    /// 倒计时锁定期间解锁提示的呼吸动画（透明度循环，克制幅度）。
+    private var lockPulseAnimation: CABasicAnimation?
 
     init(viewModel: BreakViewModel) {
         self.viewModel = viewModel
@@ -88,6 +90,7 @@ final class FullScreenBreakView: NSView {
         super.viewDidMoveToWindow()
         if window == nil {
             stopObserving()
+            stopLockPulse()
         } else if observerToken == nil {
             observerToken = viewModel.addObserver { [weak self] in
                 self?.refreshUI()
@@ -100,16 +103,16 @@ final class FullScreenBreakView: NSView {
     /// 入场动效：卡片轻微上浮 + 淡入（苹果原生弹窗的「出现感」）。
     /// 系统开启「减少动效」时直接落位，不做动画。
     private func playEntranceAnimation() {
-        let duration = SipTheme.Motion.duration(0.35)
+        let duration = SipTheme.Motion.duration(SipTheme.Motion.overlayEntrance)
         guard duration > 0 else { return }
         let targetFrame = cardView.frame
         var startFrame = targetFrame
-        startFrame.origin.y -= 16
+        startFrame.origin.y -= 20
         cardView.frame = startFrame
         cardView.alphaValue = 0
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.timingFunction = SipTheme.Motion.easeOut
             cardView.animator().frame = targetFrame
             cardView.animator().alphaValue = 1
         }
@@ -158,10 +161,11 @@ final class FullScreenBreakView: NSView {
             summaryPill.translatesAutoresizingMaskIntoConstraints = false
             summaryPill.addSubview(summaryLabel)
             NSLayoutConstraint.activate([
-                summaryLabel.topAnchor.constraint(equalTo: summaryPill.topAnchor, constant: 5),
-                summaryLabel.bottomAnchor.constraint(equalTo: summaryPill.bottomAnchor, constant: -5),
-                summaryLabel.leadingAnchor.constraint(equalTo: summaryPill.leadingAnchor, constant: 14),
-                summaryLabel.trailingAnchor.constraint(equalTo: summaryPill.trailingAnchor, constant: -14)
+                summaryLabel.centerYAnchor.constraint(equalTo: summaryPill.centerYAnchor),
+                summaryLabel.leadingAnchor.constraint(equalTo: summaryPill.leadingAnchor,
+                                                      constant: SipTheme.Space.overlayPillPaddingH),
+                summaryLabel.trailingAnchor.constraint(equalTo: summaryPill.trailingAnchor,
+                                                       constant: -SipTheme.Space.overlayPillPaddingH)
             ])
         } else {
             summaryPill.isHidden = true
@@ -234,11 +238,8 @@ final class FullScreenBreakView: NSView {
         digestFeedbackLabel.isHidden = true
         digestFeedbackLabel.setAccessibilityLabel("提醒项开关反馈")
 
-        manageItemsButton.bezelStyle = .rounded
-        manageItemsButton.font = SipTheme.Font.overlayHint
         manageItemsButton.target = self
         manageItemsButton.action = #selector(manageItemsAction)
-        manageItemsButton.setAccessibilityLabel("管理提醒项")
         manageItemsButton.toolTip = "打开统一处理提醒，可重新启用已关闭的提醒项"
         manageItemsButton.isHidden = !request.isDigest
 
@@ -247,10 +248,11 @@ final class FullScreenBreakView: NSView {
         countdownLabel.textColor = SipTheme.Color.textOnOverlay
         countdownLabel.alignment = .center
 
-        // 解锁提示
+        // 解锁提示（锁定期间呼吸动画需要 layer 承载 opacity）
         unlockHintLabel.font = SipTheme.Font.overlayHint
         unlockHintLabel.textColor = SipTheme.Color.textOnOverlaySecondary
         unlockHintLabel.alignment = .center
+        unlockHintLabel.wantsLayer = true
 
         // 顶部类别徽章（图标 + 类别文案，品牌色浅底）
         let badge = TaskIDs.overlayBadge(for: request.taskID)
@@ -274,7 +276,7 @@ final class FullScreenBreakView: NSView {
         badgeRow.translatesAutoresizingMaskIntoConstraints = false
 
         badgeView.wantsLayer = true
-        badgeView.layer?.cornerRadius = 20
+        badgeView.layer?.cornerRadius = SipTheme.Radius.overlayBadge
         badgeView.layer?.masksToBounds = true
         badgeView.translatesAutoresizingMaskIntoConstraints = false
         badgeView.addSubview(badgeRow)
@@ -296,10 +298,6 @@ final class FullScreenBreakView: NSView {
             : (request.confirmButtonTitle ?? (request.shouldLogWater
                 ? ReminderConstants.quickAddTitle(request.confirmAmountMl)
                 : "已完成，继续工作"))
-        confirmButton.bezelStyle = .rounded
-        confirmButton.controlSize = .large
-        confirmButton.bezelColor = SipTheme.Color.brand
-        confirmButton.font = SipTheme.Font.overlayButton
         confirmButton.target = self
         confirmButton.action = #selector(confirmAction)
         confirmButton.setAccessibilityLabel(confirmButton.title)
@@ -307,13 +305,9 @@ final class FullScreenBreakView: NSView {
 
         // 喝水三档容量按钮（主色填充，与主面板 +N ml 文案一致）
         quickAddButtons = quickOptions.map { ml in
-            let button = NSButton(title: ReminderConstants.quickAddTitle(ml), target: self, action: #selector(quickAddAction(_:)))
-            button.bezelStyle = .rounded
-            button.controlSize = .large
-            button.bezelColor = SipTheme.Color.brand
-            button.font = SipTheme.Font.overlayButton
+            let button = SurfaceButton(title: ReminderConstants.quickAddTitle(ml),
+                                       style: .primary, target: self, action: #selector(quickAddAction(_:)))
             button.tag = ml
-            button.setAccessibilityLabel(button.title)
             button.heightAnchor.constraint(equalToConstant: 56).isActive = true
             return button
         }
@@ -323,11 +317,8 @@ final class FullScreenBreakView: NSView {
         quickAddRow.distribution = .fillEqually
         quickAddRow.spacing = SipTheme.Space.s4
 
-        // 稍后按钮（次操作：默认描边）
+        // 稍后按钮（次操作：浅灰底 + 描边，Apple 次级按钮质感）
         snoozeButton.title = request.snoozeButtonTitle ?? "稍后 \(request.snoozeMinutes) 分钟"
-        snoozeButton.bezelStyle = .rounded
-        snoozeButton.controlSize = .large
-        snoozeButton.font = SipTheme.Font.overlayButton
         snoozeButton.target = self
         snoozeButton.action = #selector(snoozeAction)
         snoozeButton.setAccessibilityLabel(snoozeButton.title)
@@ -339,13 +330,9 @@ final class FullScreenBreakView: NSView {
         }
         longPressControl.isHidden = !request.allowsLongPressSkip
 
-        // 退出严格模式
-        exitButton.bezelStyle = .rounded
-        exitButton.controlSize = .regular
-        exitButton.font = SipTheme.Font.bodyLarge
+        // 退出严格模式（右上角文字操作：品牌色文字 + 悬停浅底）
         exitButton.target = self
         exitButton.action = #selector(exitStrictMode)
-        exitButton.setAccessibilityLabel("退出严格模式")
         exitButton.translatesAutoresizingMaskIntoConstraints = false
         exitButton.isHidden = !request.allowsExitStrictMode
 
@@ -428,7 +415,7 @@ final class FullScreenBreakView: NSView {
             // 以完整展示各项原有标题与说明（不截断、可滚动）。
             cardView.centerXAnchor.constraint(equalTo: centerXAnchor),
             cardView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            cardView.widthAnchor.constraint(lessThanOrEqualToConstant: request.isDigest ? 620 : 420),
+            cardView.widthAnchor.constraint(lessThanOrEqualToConstant: request.isDigest ? 640 : 420),
             cardView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 40),
             cardView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -40),
             cardView.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 72),
@@ -440,13 +427,17 @@ final class FullScreenBreakView: NSView {
             cardStack.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: SipTheme.Space.overlayCardPadding),
             cardStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -SipTheme.Space.overlayCardPadding),
 
-            // 徽章内边距
-            badgeRow.topAnchor.constraint(equalTo: badgeView.topAnchor, constant: 6),
-            badgeRow.bottomAnchor.constraint(equalTo: badgeView.bottomAnchor, constant: -6),
-            badgeRow.leadingAnchor.constraint(equalTo: badgeView.leadingAnchor, constant: 14),
-            badgeRow.trailingAnchor.constraint(equalTo: badgeView.trailingAnchor, constant: -14),
-            badgeIcon.widthAnchor.constraint(equalToConstant: 18),
-            badgeIcon.heightAnchor.constraint(equalToConstant: 18),
+            // 徽章内边距（与摘要胶囊同族令牌）
+            badgeRow.topAnchor.constraint(equalTo: badgeView.topAnchor,
+                                          constant: SipTheme.Space.overlayBadgePaddingV),
+            badgeRow.bottomAnchor.constraint(equalTo: badgeView.bottomAnchor,
+                                             constant: -SipTheme.Space.overlayBadgePaddingV),
+            badgeRow.leadingAnchor.constraint(equalTo: badgeView.leadingAnchor,
+                                              constant: SipTheme.Space.overlayBadgePaddingH),
+            badgeRow.trailingAnchor.constraint(equalTo: badgeView.trailingAnchor,
+                                               constant: -SipTheme.Space.overlayBadgePaddingH),
+            badgeIcon.widthAnchor.constraint(equalToConstant: SipTheme.Space.overlayBadgeIconSize),
+            badgeIcon.heightAnchor.constraint(equalToConstant: SipTheme.Space.overlayBadgeIconSize),
 
             // 聚合摘要胶囊（仅合并 / Digest 模式显示）
             summaryPill.leadingAnchor.constraint(greaterThanOrEqualTo: cardStack.leadingAnchor),
@@ -477,9 +468,11 @@ final class FullScreenBreakView: NSView {
             longPressControl.widthAnchor.constraint(equalTo: cardStack.widthAnchor),
             longPressControl.heightAnchor.constraint(equalToConstant: 60),
 
-            // 右上角退出按钮
-            exitButton.topAnchor.constraint(equalTo: topAnchor, constant: 24),
-            exitButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24)
+            // 右上角退出按钮（文字操作：悬停浅底范围贴合文字，内边距由约束承担）
+            exitButton.topAnchor.constraint(equalTo: topAnchor, constant: 20),
+            exitButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
+            exitButton.leadingAnchor.constraint(greaterThanOrEqualTo: trailingAnchor, constant: -160),
+            exitButton.heightAnchor.constraint(equalToConstant: 32)
         ]
 
         // v2.12 聚合列表：mergedStack 宽度锚定卡片内容区（行宽由此确定，修复遮挡）。
@@ -491,8 +484,8 @@ final class FullScreenBreakView: NSView {
                 request.digestItems, disabled: viewModel.disabledTaskIDs).count
             let rowCount = max(1, visibleCount)
             let digestHeight = min(CGFloat(420),
-                                   CGFloat(rowCount) * 130
-                                   + CGFloat(max(0, rowCount - 1)) * 6
+                                   CGFloat(rowCount) * 132
+                                   + CGFloat(max(0, rowCount - 1)) * 8
                                    + 8)
             overlayConstraints.append(contentsOf: [
                 digestScroll.topAnchor.constraint(equalTo: mergedListView.topAnchor),
@@ -542,6 +535,39 @@ final class FullScreenBreakView: NSView {
             button.isEnabled = unlocked
         }
         snoozeButton.isEnabled = unlocked
+        // 锁定期间解锁提示呼吸（克制的透明度循环），解锁后立即停止并恢复不透明。
+        if unlocked {
+            stopLockPulse()
+        } else {
+            startLockPulseIfNeeded()
+        }
+    }
+
+    // MARK: 锁定提示呼吸动效
+
+    /// 启动解锁提示呼吸动画（系统开启「减少动效」时跳过）。
+    private func startLockPulseIfNeeded() {
+        guard lockPulseAnimation == nil,
+              SipTheme.Motion.duration(1.4) > 0,
+              unlockHintLabel.window != nil else { return }
+        let animation = CABasicAnimation(keyPath: "opacity")
+        animation.fromValue = 1.0
+        animation.toValue = 0.55
+        animation.duration = 1.4
+        animation.autoreverses = true
+        animation.repeatCount = .infinity
+        animation.timingFunction = SipTheme.Motion.easeOut
+        unlockHintLabel.layer?.add(animation, forKey: "lockPulse")
+        unlockHintLabel.layer?.opacity = 0.55
+        lockPulseAnimation = animation
+    }
+
+    /// 停止呼吸动画并恢复不透明（避免解锁后残留半透明）。
+    private func stopLockPulse() {
+        guard lockPulseAnimation != nil else { return }
+        unlockHintLabel.layer?.removeAnimation(forKey: "lockPulse")
+        unlockHintLabel.layer?.opacity = 1.0
+        lockPulseAnimation = nil
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -687,11 +713,16 @@ final class DigestRowView: NSView {
 
     private let item: StrongPopupDigestItem
     var onToggle: ((TaskID, Bool) -> Void)?
+    /// 悬停高亮层（鼠标经过时轻微提亮行底色，给出可交互反馈）。
+    private var hoverTrackingArea: NSTrackingArea?
+    private var isHovered = false
 
     private let icon = NSImageView()
     private let nameLabel = NSTextField(wrappingLabelWithString: "")
     private let headlineLabel = NSTextField(wrappingLabelWithString: "")
     private let detailLabel = NSTextField(wrappingLabelWithString: "")
+    /// 状态胶囊（本次待处理 = 品牌色浅底；已启用 = 中性灰底），信息层级更清晰。
+    private let statusPill = NSView()
     private let statusLabel = NSTextField(labelWithString: "")
     private let toggle = NSButton(checkboxWithTitle: "启用", target: nil, action: nil)
 
@@ -735,8 +766,21 @@ final class DigestRowView: NSView {
         detailLabel.isHidden = item.detail.isEmpty
 
         statusLabel.stringValue = item.needsAction ? "本次待处理" : "已启用"
-        statusLabel.font = SipTheme.Font.overlayHint
+        statusLabel.font = SipTheme.Font.overlayBadge
         statusLabel.setAccessibilityLabel("\(item.name) \(statusLabel.stringValue)")
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        // 状态胶囊：品牌色浅底（待处理）/ 中性底（已启用），圆角取高度一半。
+        statusPill.wantsLayer = true
+        statusPill.layer?.cornerRadius = SipTheme.Radius.pill
+        statusPill.translatesAutoresizingMaskIntoConstraints = false
+        statusPill.addSubview(statusLabel)
+        NSLayoutConstraint.activate([
+            statusLabel.centerYAnchor.constraint(equalTo: statusPill.centerYAnchor),
+            statusLabel.leadingAnchor.constraint(equalTo: statusPill.leadingAnchor, constant: 8),
+            statusLabel.trailingAnchor.constraint(equalTo: statusPill.trailingAnchor, constant: -8),
+            statusPill.heightAnchor.constraint(equalToConstant: 22)
+        ])
 
         toggle.state = item.enabled ? .on : .off
         toggle.font = SipTheme.Font.overlayHint
@@ -748,7 +792,7 @@ final class DigestRowView: NSView {
         toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
         toggle.translatesAutoresizingMaskIntoConstraints = false
 
-        let textStack = NSStackView(views: [nameLabel, headlineLabel, detailLabel, statusLabel])
+        let textStack = NSStackView(views: [nameLabel, headlineLabel, detailLabel, statusPill])
         textStack.orientation = .vertical
         textStack.alignment = .width
         textStack.spacing = 2
@@ -756,7 +800,7 @@ final class DigestRowView: NSView {
         textStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
         textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         // 与既有聚合列表一致：label 锚定容器宽度 + 低压缩阻力，文字左对齐且完整换行。
-        for label in [nameLabel, headlineLabel, detailLabel, statusLabel] {
+        for label in [nameLabel, headlineLabel, detailLabel] {
             label.translatesAutoresizingMaskIntoConstraints = false
             label.alignment = .left
             label.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -764,6 +808,8 @@ final class DigestRowView: NSView {
             label.leadingAnchor.constraint(equalTo: textStack.leadingAnchor).isActive = true
             label.trailingAnchor.constraint(equalTo: textStack.trailingAnchor).isActive = true
         }
+        // 状态胶囊左对齐（不拉伸到全宽），与文字层级保持一致。
+        statusPill.leadingAnchor.constraint(equalTo: textStack.leadingAnchor).isActive = true
 
         let root = NSStackView(views: [icon, textStack, toggle])
         root.orientation = .horizontal
@@ -780,18 +826,73 @@ final class DigestRowView: NSView {
         ])
     }
 
-    func applyColors() {
-        layer?.backgroundColor = SipTheme.Color.overlayListRowFill.cgColor
-        layer?.borderColor = SipTheme.Color.overlayListRowStroke.cgColor
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = hoverTrackingArea { removeTrackingArea(area) }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.mouseEnteredAndExited, .activeAlways],
+                                  owner: self, userInfo: nil)
+        hoverTrackingArea = area
+        addTrackingArea(area)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        applyColors(animated: true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        applyColors(animated: true)
+    }
+
+    func applyColors(animated: Bool = false) {
+        // 悬停时行底色轻微提亮（品牌色浅底叠加在列表行底色上），克制动效过渡。
+        let base = isHovered
+            ? SipTheme.Color.soft(SipTheme.Color.brand, light: 0.06, dark: 0.10)
+            : SipTheme.Color.overlayListRowFill
+        let stroke = isHovered
+            ? SipTheme.Color.soft(SipTheme.Color.brand, light: 0.30, dark: 0.40)
+            : SipTheme.Color.overlayListRowStroke
+        applyLayerColor(layer?.backgroundColor, to: base.cgColor,
+                        keyPath: "backgroundColor", animated: animated)
+        applyLayerColor(layer?.borderColor, to: stroke.cgColor,
+                        keyPath: "borderColor", animated: animated)
         layer?.borderWidth = 1
         icon.contentTintColor = SipTheme.Color.overlayBadgeTint
         nameLabel.textColor = SipTheme.Color.textOnOverlay
         headlineLabel.textColor = SipTheme.Color.textOnOverlay
         detailLabel.textColor = SipTheme.Color.textOnOverlaySecondary
+        // 状态胶囊：待处理 = 品牌色浅底 + 主色文字；已启用 = 中性底 + 次要文字。
+        statusPill.layer?.backgroundColor = (item.needsAction
+            ? SipTheme.Color.soft(SipTheme.Color.brand, light: 0.12, dark: 0.20)
+            : SipTheme.Color.overlayListRowFill).cgColor
         statusLabel.textColor = item.needsAction
             ? SipTheme.Color.overlayBadgeTint
             : SipTheme.Color.textOnOverlaySecondary
         toggle.contentTintColor = SipTheme.Color.overlayBadgeTint
+    }
+
+    /// 底色/描边过渡：开启动效时用 CABasicAnimation 从旧色渐变到新色，否则直接落位。
+    /// keyPath 由调用方显式指定（"backgroundColor" / "borderColor"），不做任何猜测。
+    private func applyLayerColor(_ from: CGColor?, to target: CGColor, keyPath: String, animated: Bool) {
+        guard let layer = layer else { return }
+        let duration = SipTheme.Motion.duration(SipTheme.Motion.fast)
+        let isBorder = keyPath == "borderColor"
+        let setValue: () -> Void = isBorder
+            ? { layer.borderColor = target }
+            : { layer.backgroundColor = target }
+        guard animated, duration > 0, let from = from, from != target else {
+            setValue()
+            return
+        }
+        setValue()
+        let animation = CABasicAnimation(keyPath: keyPath)
+        animation.fromValue = from
+        animation.toValue = target
+        animation.duration = duration
+        animation.timingFunction = SipTheme.Motion.easeOut
+        layer.add(animation, forKey: keyPath)
     }
 
     @objc private func toggleChanged(_ sender: NSButton) {
