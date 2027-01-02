@@ -222,6 +222,7 @@ final class HistoryDayCellView: NSTableCellView {
     }
 
     func configure(with summary: DaySummary) {
+        // weekday 为 1=周日 … 7=周六（Foundation 口径），名称表以「周日」开头，直接减 1 索引
         let weekdayIndex = summary.localDate.weekday(in: Calendar.sipMoment) - 1
         let weekday = Self.weekdayNames[max(0, min(6, weekdayIndex))]
         let dateText = String(format: "%02d-%02d %@", summary.localDate.month, summary.localDate.day, weekday)

@@ -309,8 +309,12 @@ public enum WakeupKey {
     public static func snooze(_ id: String) -> String { "snooze:\(id)" }
     public static func window(_ id: String) -> String { "window:\(id)" }
     public static func escalate(_ id: String) -> String { "escalate:\(id)" }
+    /// 提前预告唤醒（preNoticeEnabled 开启时，检查点前 60 秒触发 preNoticeDue）
+    public static func preNotice(_ id: String) -> String { "preNotice:\(id)" }
     public static let dayRollover = "dayRollover"
     public static let idleTick = "idleTick"
     /// v3.0：限时专注会话结束唤醒
     public static let focusEnd = "focusEnd"
+    /// 手动暂停到点唤醒（pauseUntil 到期自动恢复提醒节奏）
+    public static let pauseEnd = "pauseEnd"
 }

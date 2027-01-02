@@ -407,6 +407,11 @@ final class AppContainer {
                 self.model.showToast("专注结束：期间 \(suppressed) 条提醒已静默")
             }
         }
+        engine.onPauseEnded = { [weak self] in
+            guard let self = self else { return }
+            self.model.refreshAll()
+            self.refreshUI()
+        }
         engine.onDayRollover = { [weak self] day in
             guard let self = self else { return }
             let previous = day.previousDay(in: self.calendar)

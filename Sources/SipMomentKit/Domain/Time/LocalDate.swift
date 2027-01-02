@@ -61,7 +61,7 @@ public struct LocalDate: Hashable, Codable, Comparable, Sendable {
     public func nextDay(in cal: Calendar) -> LocalDate { adding(days: 1, in: cal) }
     public func previousDay(in cal: Calendar) -> LocalDate { adding(days: -1, in: cal) }
 
-    /// 0 = 周日 … 6 = 周六（Gregorian）。
+    /// 1 = 周日 … 7 = 周六（Gregorian，与 `Calendar.component(.weekday)` 一致）。
     public func weekday(in cal: Calendar) -> Int {
         cal.component(.weekday, from: startOfDay(in: cal))
     }

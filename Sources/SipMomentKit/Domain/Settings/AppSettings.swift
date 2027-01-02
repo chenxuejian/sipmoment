@@ -37,6 +37,31 @@ public enum ReminderStyle: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// 提醒呈现模式（v3.5）：单独提醒 vs 汇总弹窗提醒。
+///
+/// - `individual`（单独提醒）：每个事项到点各自触发提醒，互不合并展示；
+/// - `digest`（汇总弹窗提醒）：升级全屏时把全部待处理事项集中到同一个弹窗，
+///   逐项呈现标题、内容与操作按钮。
+public enum ReminderPresentationMode: String, Codable, Sendable, CaseIterable {
+    case individual
+    case digest
+
+    public var displayName: String {
+        switch self {
+        case .individual: return "单独提醒"
+        case .digest: return "汇总弹窗提醒"
+        }
+    }
+
+    /// 一句话说明（设置页副标题用）。
+    public var detailText: String {
+        switch self {
+        case .individual: return "每个事项到点各自提醒，互不打扰合并"
+        case .digest: return "全部待提醒事项集中到一个弹窗，逐项确认"
+        }
+    }
+}
+
 // MARK: - 健康提醒分层（A 强弹窗 / B 引导弹窗 / C 温和提示）
 
 public enum ReminderTier: String, Codable, Sendable, CaseIterable {
@@ -179,6 +204,11 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
     /// 合并提醒最小间隔（分钟）：两次合并展示之间的最小间隔，避免频繁聚合打断。
     public var mergeMinIntervalMinutes: Int = 30
 
+    // MARK: v3.5：提醒呈现模式
+
+    /// 提醒呈现模式（默认单独提醒，保持既有行为；汇总模式把待处理事项集中到一个弹窗）。
+    public var presentationMode: ReminderPresentationMode = .individual
+
     // MARK: v2：健康提醒（A/B/C 分层 + 强弹窗限流 + 一键静默）
 
     /// 全屏强弹窗总开关（默认开启；关闭后所有提醒均使用默认提醒方式）
@@ -235,6 +265,7 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         case standUpEnabled, standUpIntervalMinutes, standUpDurationSeconds
         case floatingCardSuppressHours
         case mergeWindowMinutes, mergeMaxItems, mergeMinIntervalMinutes
+        case presentationMode
         case strongPopupsEnabled, strongPopupMinIntervalMinutes, strongPopupTaskIDs
         case silenceAllUntil, suppressDuringMeetings, suppressDuringFocus, taskConfigs
         case focusPolicy, focusSessionStartedAt, focusSessionUntil
@@ -264,6 +295,7 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         mergeWindowMinutes = try c.decodeIfPresent(Int.self, forKey: .mergeWindowMinutes) ?? d.mergeWindowMinutes
         mergeMaxItems = try c.decodeIfPresent(Int.self, forKey: .mergeMaxItems) ?? d.mergeMaxItems
         mergeMinIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .mergeMinIntervalMinutes) ?? d.mergeMinIntervalMinutes
+        presentationMode = try c.decodeIfPresent(ReminderPresentationMode.self, forKey: .presentationMode) ?? d.presentationMode
         strongPopupsEnabled = try c.decodeIfPresent(Bool.self, forKey: .strongPopupsEnabled) ?? d.strongPopupsEnabled
         strongPopupMinIntervalMinutes = try c.decodeIfPresent(Int.self, forKey: .strongPopupMinIntervalMinutes) ?? d.strongPopupMinIntervalMinutes
         silenceAllUntil = try c.decodeIfPresent(Date.self, forKey: .silenceAllUntil)
@@ -311,6 +343,7 @@ public struct ReminderSettings: Codable, Equatable, Sendable {
         try c.encode(mergeWindowMinutes, forKey: .mergeWindowMinutes)
         try c.encode(mergeMaxItems, forKey: .mergeMaxItems)
         try c.encode(mergeMinIntervalMinutes, forKey: .mergeMinIntervalMinutes)
+        try c.encode(presentationMode, forKey: .presentationMode)
         try c.encode(strongPopupsEnabled, forKey: .strongPopupsEnabled)
         try c.encode(strongPopupMinIntervalMinutes, forKey: .strongPopupMinIntervalMinutes)
         try c.encode(strongPopupTaskIDs, forKey: .strongPopupTaskIDs)

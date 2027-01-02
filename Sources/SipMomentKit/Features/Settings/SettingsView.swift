@@ -33,6 +33,8 @@ final class SettingsView: NSViewController {
 
     var checkboxes: [ToggleKind: NSButton] = [:]
     var toggleKinds: [ObjectIdentifier: ToggleKind] = [:]
+    /// 「提醒模式」分段选择器（单独提醒 / 汇总弹窗提醒）。
+    var presentationSegment: SipSegmentedControl?
     /// 健康提醒 Tab 的行容器（关闭时整行降透明度）。
     var wellnessRowContainers: [TaskID: NSView] = [:]
     /// 健康提醒 Tab 每条提醒的「当前提醒方式」状态胶囊（未启用 / 默认提醒 / 全屏强弹窗）。
@@ -399,6 +401,7 @@ final class SettingsView: NSViewController {
         }
         refreshWellnessStrongStatus()
         checkboxes[.strongPopupsEnabled]?.state = draft.reminder.strongPopupsEnabled ? .on : .off
+        presentationSegment?.select(value: draft.reminder.presentationMode.rawValue)
         checkboxes[.suppressDuringMeetings]?.state = draft.reminder.suppressDuringMeetings ? .on : .off
         checkboxes[.suppressDuringFocus]?.state = draft.reminder.suppressDuringFocus ? .on : .off
         // v3.0 专注与免打扰
@@ -444,7 +447,7 @@ final class SettingsView: NSViewController {
         }
     }
 
-    private func updatePresetHighlight() {
+    func updatePresetHighlight() {
         for (kind, button) in presetButtons {
             var expected = model.settings
             kind.apply(to: &expected)

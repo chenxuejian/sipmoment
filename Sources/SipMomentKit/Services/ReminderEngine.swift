@@ -27,6 +27,8 @@ final class ReminderEngine {
     var onStrictDegraded: ((Date) -> Void)?
     /// dayRollover 之后由容器重建当日检查点
     var onDayRollover: ((LocalDate) -> Void)?
+    /// 手动暂停到点（pauseUntil 过期）后由容器刷新 UI（暂停行 / 菜单栏恢复常态）
+    var onPauseEnded: (() -> Void)?
     /// v3.0：限时专注会话到点（由容器收尾并发送结束摘要）
     var onFocusSessionEnd: (() async -> Void)?
 
@@ -136,6 +138,12 @@ final class ReminderEngine {
             switch state {
             case .planned, .preNotice:
                 desired[WakeupKey.checkpoint(id)] = cp.at
+                // 提前预告（默认关闭）：开启时为未到点的检查点排一个提前 60 秒的唤醒，
+                // 到点发 preNoticeDue 把状态置为 preNotice（不投递、不打扰）。
+                if ctx.settings.reminder.preNoticeEnabled, state == .planned,
+                   cp.at > ctx.now {
+                    desired[WakeupKey.preNotice(id)] = cp.at.addingTimeInterval(-60)
+                }
             case .snoozed(let until, _, _):
                 desired[WakeupKey.snooze(id)] = until
             case .notified(let deliveryID, let notifiedAt, _):
@@ -210,6 +218,12 @@ final class ReminderEngine {
             desired[WakeupKey.focusEnd] = focusUntil
         }
 
+        // 手动暂停到点唤醒：pauseUntil 到期后自动发出 pauseEnded，
+        // 否则暂停期间被静默的提醒在暂停结束后永远不会恢复投递。
+        if let pauseUntil = ctx.settings.pause.pauseUntil, pauseUntil > ctx.now {
+            desired[WakeupKey.pauseEnd] = pauseUntil
+        }
+
         // 取消不再需要的
         for key in wakeups.keys where desired[key] == nil {
             wakeups[key]?.cancel()
@@ -261,6 +275,16 @@ final class ReminderEngine {
             return
         }
 
+        if key == WakeupKey.pauseEnd {
+            // 暂停到点：pauseUntil 已过期，静默链自然放行；这里显式发 pauseEnded
+            // 让计数侧同步恢复语义（reducer 对 pauseEnded 不做状态变化），
+            // 并回调容器刷新 UI（否则「已暂停到 HH:MM」会一直显示到下次交互）。
+            await handle(.pauseEnded)
+            onPauseEnded?()
+            reconcileWakeups()
+            return
+        }
+
         guard let separator = key.firstIndex(of: ":") else { return }
         let prefix = String(key[key.startIndex..<separator])
         let identifier = String(key[key.index(after: separator)...])
@@ -269,6 +293,10 @@ final class ReminderEngine {
         case "cp":
             if let cp = store.checkpoints.first(where: { $0.id == identifier }) {
                 await handle(.checkpointReached(cp))
+            }
+        case "preNotice":
+            if let cp = store.checkpoints.first(where: { $0.id == identifier }) {
+                await handle(.preNoticeDue(cp))
             }
         case "snooze":
             await handle(.snoozeDue(checkpointID: identifier, at: clock.now))

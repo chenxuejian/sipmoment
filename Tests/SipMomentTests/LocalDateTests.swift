@@ -67,9 +67,12 @@ enum LocalDateTests {
             },
             TestCase(name: "weekday 计算") {
                 let cal = Calendar.sipMoment
-                // 2024-03-15 是周五（weekday=6，0=周日）
+                // 2024-03-15 是周五；Foundation 口径 1=周日 … 7=周六，周五 = 6
                 let d = LocalDate(year: 2024, month: 3, day: 15)
                 try expectEqual(d.weekday(in: cal), 6, "2024-03-15 应为周五")
+                // 周日 = 1（回归：UI 曾按 0=周日 解读导致星期显示早一天）
+                let sunday = LocalDate(year: 2024, month: 3, day: 17)
+                try expectEqual(sunday.weekday(in: cal), 1, "2024-03-17 应为周日")
             }
         ])
     }

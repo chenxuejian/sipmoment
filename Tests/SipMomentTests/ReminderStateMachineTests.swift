@@ -527,6 +527,71 @@ enum ReminderStateMachineTests {
                 try expect(disallowed.effects.isEmpty, "策略不允许时不应升级")
             },
 
+            // 11b
+            TestCase(name: "presentationMode=digest：升级时全部待处理提醒集中为一组（忽略合并窗口）") {
+                let now = cp1030.at
+                // 两个不同任务的已通知检查点：间隔远超 mergeWindowMinutes（90 分钟窗口内
+                // 08:30 与 10:30 相差 120 分钟，单独模式下不会合并）
+                let waterCP = cp0830
+                let eyeCP = cp(id: "eye-2024-01-15-10:30", minute: 630, taskID: TaskIDs.eyeRest)
+                let allCPs = cps + [eyeCP]
+                var settings = AppSettings()
+                settings.strictMode = true
+                settings.reminder.presentationMode = .digest
+                let eyePolicy = CheckpointPolicy.eyeRest
+                var strongEye = eyePolicy
+                strongEye.strongPopup = true
+                let ctx = makeCtx(now: now, settings: settings, checkpoints: allCPs,
+                                  policies: [TaskIDs.water: .water, TaskIDs.eyeRest: strongEye])
+                let states: [String: ReminderState] = [
+                    waterCP.id: notifiedState(waterCP.id, deliveryID: "dw"),
+                    eyeCP.id: notifiedState(eyeCP.id, deliveryID: "de"),
+                ]
+                let result = ReminderStateMachine.reduce(
+                    states: states,
+                    event: .escalationDelayElapsed(checkpointID: waterCP.id),
+                    ctx: ctx)
+
+                let requests = fullScreens(result.effects)
+                try expectEqual(requests.count, 1, "汇总模式应只弹一次全屏")
+                let mergedIDs = Set(requests.first?.mergedItems.map(\.checkpointID) ?? [])
+                try expect(mergedIDs.contains(waterCP.id) && mergedIDs.contains(eyeCP.id),
+                           "两个不同任务、间隔超窗的提醒应集中到同一弹窗：\(mergedIDs)")
+                // 组内全部置为 escalated
+                try expect(result.states[waterCP.id]?.kindLabel == "escalated")
+                try expect(result.states[eyeCP.id]?.kindLabel == "escalated")
+            },
+
+            TestCase(name: "presentationMode=individual：合并关闭时只升级触发项（不集中展示）") {
+                let now = cp1030.at
+                let waterCP = cp0830
+                let eyeCP = cp(id: "eye-2024-01-15-10:30", minute: 630, taskID: TaskIDs.eyeRest)
+                let allCPs = cps + [eyeCP]
+                var settings = AppSettings()
+                settings.strictMode = true
+                settings.reminder.presentationMode = .individual
+                settings.reminder.mergeEnabled = false
+                var strongEye = CheckpointPolicy.eyeRest
+                strongEye.strongPopup = true
+                let ctx = makeCtx(now: now, settings: settings, checkpoints: allCPs,
+                                  policies: [TaskIDs.water: .water, TaskIDs.eyeRest: strongEye])
+                let states: [String: ReminderState] = [
+                    waterCP.id: notifiedState(waterCP.id, deliveryID: "dw"),
+                    eyeCP.id: notifiedState(eyeCP.id, deliveryID: "de"),
+                ]
+                let result = ReminderStateMachine.reduce(
+                    states: states,
+                    event: .escalationDelayElapsed(checkpointID: waterCP.id),
+                    ctx: ctx)
+                let requests = fullScreens(result.effects)
+                try expectEqual(requests.count, 1)
+                let mergedIDs = Set(requests.first?.mergedItems.map(\.checkpointID) ?? [])
+                try expect(mergedIDs.isEmpty,
+                           "单独提醒 + 合并关闭：只升级触发项，不集中展示其他提醒：\(mergedIDs)")
+                try expectEqual(result.states[eyeCP.id]?.kindLabel, "notified",
+                                "未触发项应保持 notified")
+            },
+
             // 12
             TestCase(name: "escalationDelayElapsed：升级前静默链命中 → missed(.manualPause) + dismiss") {
                 let cp = cp1030
@@ -564,13 +629,26 @@ enum ReminderStateMachineTests {
                 try expect(cancelledKeys(fromNotified.effects).contains(WakeupKey.escalate(cp.id)))
                 try expectEqual(persists(fromNotified.effects).first?.snoozeCount, 2)
 
+                // 响应窗口 = 解锁时刻 + 10 分钟；now = 10:30 时 unlockableAt = 10:30:10，
+                // 窗口尚未到期 → 保持 escalated（重启后正在展示的全屏不被误杀）
                 let fromEscalated = ReminderStateMachine.reduce(
                     states: [cp.id: escalatedState(cp.id, windowID: "w1")],
                     event: .responseWindowElapsed(checkpointID: cp.id),
                     ctx: ctx)
-                try expectEqual(fromEscalated.states[cp.id], .missed(reason: .responseWindow))
-                try expectEqual(dismissedWindows(fromEscalated.effects), ["w1"])
-                let record = try expectNotNil(persists(fromEscalated.effects).first)
+                try expectEqual(fromEscalated.states[cp.id],
+                                escalatedState(cp.id, windowID: "w1"),
+                                "响应窗口未到期不应判 missed")
+                try expect(fromEscalated.effects.isEmpty)
+
+                // 窗口到期后（now = 解锁 + 10 分钟）→ 正常 missed(.responseWindow)
+                let lateEscCtx = makeCtx(now: cp.at.addingTimeInterval(10 + 600))
+                let lateEscalated = ReminderStateMachine.reduce(
+                    states: [cp.id: escalatedState(cp.id, windowID: "w1")],
+                    event: .responseWindowElapsed(checkpointID: cp.id),
+                    ctx: lateEscCtx)
+                try expectEqual(lateEscalated.states[cp.id], .missed(reason: .responseWindow))
+                try expectEqual(dismissedWindows(lateEscalated.effects), ["w1"])
+                let record = try expectNotNil(persists(lateEscalated.effects).first)
                 try expectEqual(record.stateBefore, "escalated")
                 try expectEqual(record.reason, MissReason.responseWindow.rawValue)
 

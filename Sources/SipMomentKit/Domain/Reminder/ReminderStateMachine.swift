@@ -172,7 +172,14 @@ public enum ReminderStateMachine {
                                           reason: MissReason.responseWindow.rawValue,
                                           ctx: ctx, snoozeCount: count)))
                 fx.append(.refreshProgress)
-            case .escalated(let windowID, _, _):
+            case .escalated(let windowID, _, let unlockableAt):
+                // 保活：全屏响应窗口 = 解锁时刻 + 10 分钟。进程重启后状态从事件表重建，
+                // unlockableAt 可能是过去的时刻（重建值 = 事件时间 + 10 秒），此时唤醒
+                // 立即到期；若用户仍在全屏前，不能把「正在展示的提醒」误判为错过。
+                // 未到响应窗口 → 保持 escalated（引擎会按 unlockableAt 重排窗口唤醒）。
+                let deadline = unlockableAt.addingTimeInterval(
+                    TimeInterval(ReminderConstants.responseWindowMinutes * 60))
+                if ctx.now < deadline { break }
                 s[id] = .missed(reason: .responseWindow)
                 fx.append(.dismissFullScreen(windowID: windowID))
                 fx.append(.persist(record(cp: cp, kind: "missed",
@@ -283,8 +290,16 @@ public enum ReminderStateMachine {
 
             // v2.12 融合提醒：收集同窗口、同状态、允许强弹窗的已通知候选，合并为一组。
             // 组内全部置为 escalated，只发一个聚合 FullScreenRequest（避免每隔几分钟弹一次全屏）。
-            let group = Self.mergeCandidates(triggerID: id, states: s, ctx: ctx)
-                ?? MergeGroup(items: [cp])
+            // v3.5 汇总弹窗模式：忽略合并窗口，把全部「已通知 + 允许强弹窗」的候选集中为一组，
+            // 一次弹窗逐项呈现标题、内容与操作按钮；单独提醒模式保持原有合并窗口语义。
+            let group: MergeGroup
+            if ctx.settings.reminder.presentationMode == .digest {
+                group = Self.digestCandidates(triggerID: id, states: s, ctx: ctx)
+                    ?? MergeGroup(items: [cp])
+            } else {
+                group = Self.mergeCandidates(triggerID: id, states: s, ctx: ctx)
+                    ?? MergeGroup(items: [cp])
+            }
 
             let goal = ctx.settings.goal.dailyGoalMl
             let expected = ExpectedIntakeCalculator.expected(at: ctx.now, goalMl: goal,
@@ -1088,6 +1103,42 @@ public enum ReminderStateMachine {
         }
 
         let chosen = Array(inWindow.prefix(limit))
+        return MergeGroup(items: chosen.map(\.checkpoint))
+    }
+
+    /// v3.5 汇总弹窗候选：全部「已通知且允许强弹窗」的检查点（不受合并窗口限制），
+    /// 按 mergePriority 降序、at 升序排列，最多 `mergeMaxItems` 项；触发项必定在组内。
+    /// 用于「汇总弹窗提醒」模式：一次弹窗集中展示所有待处理提醒。
+    public static func digestCandidates(triggerID: String,
+                                        states: [String: ReminderState],
+                                        ctx: ReduceContext) -> MergeGroup? {
+        guard let triggerCP = checkpoint(id: triggerID, ctx: ctx),
+              case .notified = states[triggerID] ?? .planned else { return nil }
+        let limit = max(1, ctx.settings.reminder.mergeMaxItems)
+
+        var candidates: [MergeCandidate] = []
+        for (cid, state) in states {
+            guard case .notified = state,
+                  let cp = checkpoint(id: cid, ctx: ctx) else { continue }
+            let pol = policy(for: cp, ctx: ctx)
+            let strong = strongPopupAllowed(for: cp, ctx: ctx)
+            let legacy = pol.allowsEscalation && ReminderRouter.allowsLegacyEscalation(taskID: cp.taskID, settings: ctx.settings)
+            guard strong || legacy else { continue }
+            candidates.append(MergeCandidate(checkpoint: cp, state: state, mergePriority: pol.mergePriority))
+        }
+        guard !candidates.isEmpty else { return nil }
+
+        candidates.sort {
+            if $0.mergePriority != $1.mergePriority { return $0.mergePriority > $1.mergePriority }
+            if $0.checkpoint.at != $1.checkpoint.at { return $0.checkpoint.at < $1.checkpoint.at }
+            return $0.checkpoint.id < $1.checkpoint.id
+        }
+        // 触发项优先保证在组内（排序可能把它挤出 limit）
+        var chosen = Array(candidates.prefix(limit))
+        if !chosen.contains(where: { $0.checkpoint.id == triggerID }),
+           let trigger = candidates.first(where: { $0.checkpoint.id == triggerID }) {
+            chosen[chosen.count - 1] = trigger
+        }
         return MergeGroup(items: chosen.map(\.checkpoint))
     }
 

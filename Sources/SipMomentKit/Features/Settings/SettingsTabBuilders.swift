@@ -220,7 +220,7 @@ extension SettingsView {
     // MARK: - Tab 1：节奏
 
     func buildScheduleTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.sectionGap, alignment: .leading)
 
         addGroupCard("工作时段", [
             formRow("上午开始", control: makeChoicePopup(key: .scheduleStart, width: 130), key: .scheduleStart),
@@ -251,7 +251,7 @@ extension SettingsView {
     // MARK: - Tab 2：目标
 
     func buildGoalTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.sectionGap, alignment: .leading)
 
         let markInfo = textLabel("刻度：—", font: SipTheme.Font.caption, color: SipTheme.Color.textSecondary)
         self.markInfoLabel = markInfo
@@ -277,7 +277,7 @@ extension SettingsView {
     // MARK: - Tab 3：提醒
 
     func buildReminderTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s3, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.sectionGap, alignment: .leading)
 
         let stylePopup = makePopup(kind: .style, titles: ["温和", "严格"], width: 130)
         self.stylePopup = stylePopup
@@ -288,13 +288,34 @@ extension SettingsView {
         soundRow.addArrangedSubview(makeCheckbox(title: "开启提示音", kind: .soundEnabled))
         soundRow.addArrangedSubview(soundPopup)
 
+        // 提醒模式：分段选择器（单独提醒 / 汇总弹窗提醒），选中即写入 draft，保存后生效
+        let segment = SipSegmentedControl(
+            options: ReminderPresentationMode.allCases.map { ($0.displayName, $0.rawValue) },
+            selected: draft.reminder.presentationMode.rawValue)
+        segment.onSelect = { [weak self] value in
+            guard let self, let mode = ReminderPresentationMode(rawValue: value) else { return }
+            self.draft.reminder.presentationMode = mode
+            self.updatePresetHighlight()
+        }
+        self.presentationSegment = segment
+        let segmentHint = textLabel(
+            "单独提醒：每个事项到点各自提醒；汇总弹窗提醒：全部待提醒事项集中到一个弹窗，逐项确认。",
+            font: SipTheme.Font.caption,
+            color: SipTheme.Color.textSecondary
+        )
+        segmentHint.maximumNumberOfLines = 2
+        segmentHint.lineBreakMode = .byWordWrapping
+        segmentHint.preferredMaxLayoutWidth = 420
+
         addGroupCard("提醒方式", [
             formRow("提醒风格", control: stylePopup),
+            formRow("提醒模式", control: segment),
+            segmentHint,
             formRow("稍后时长", control: makeChoicePopup(key: .snoozeMinutes, width: 130), key: .snoozeMinutes),
             formRow("", control: makeCheckbox(title: "合并同类提醒", kind: .mergeEnabled)),
             formRow("提示音", control: soundRow),
             formRow("", control: makeCheckbox(title: "启用悬浮卡提醒", kind: .floatingCardEnabled)),
-        ], to: stack)
+        ], to: stack, spacing: SipTheme.Space.s2)
 
         addGroupCard("护眼提醒", [
             formRow("", control: makeCheckbox(title: "启用护眼提醒", kind: .eyeRestEnabled)),
@@ -346,7 +367,7 @@ extension SettingsView {
     }
 
     func buildWellnessTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.sectionGap, alignment: .leading)
 
         // 表头说明条
         let hint = NSTextField(wrappingLabelWithString: "每条提醒可独立开启「全屏强弹窗」：开启后到点先发系统通知，未响应再升级为全屏强弹窗；未开启时使用默认提醒方式（系统通知 / 悬浮卡）。v3.3 全局弹窗档期：任意两次全屏弹窗（单项或合并）之间至少间隔「全局弹窗间隔」（默认 30 分钟）；档期内到期的多条提醒会保活并在下一个档期合并为一次聚合弹窗展示，等待档期不会被判未响应。")
@@ -501,7 +522,7 @@ extension SettingsView {
     // MARK: - Tab 4：数据
 
     func buildDataTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.sectionGap, alignment: .leading)
 
         let histVC = HistoryView(model: model)
         historyController = histVC
@@ -536,7 +557,7 @@ extension SettingsView {
     // MARK: - Tab 5：通用
 
     func buildGeneralTab() -> NSView {
-        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.s4, alignment: .leading)
+        let stack = makeStack(orientation: .vertical, spacing: SipTheme.Space.sectionGap, alignment: .leading)
 
         let launchStatus = textLabel(
             "登录项状态：—",
